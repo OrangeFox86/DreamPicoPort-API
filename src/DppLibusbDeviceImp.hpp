@@ -306,6 +306,12 @@ public:
     //! @return nullptr otherwise
     static std::unique_ptr<DppLibusbDeviceImp> find(const DppDevice::Filter& filter);
 
+    //! Open a DreamPicoPort device using a file descriptor (mostly for Android use)
+    //! @param[in] fd The file descriptor or pointer to access the USB device
+    //! @return pointer to a new device if one could be created using fd
+    //! @return nullptr otherwise
+    static std::unique_ptr<DppLibusbDeviceImp> open(intptr_t fd);
+
     //! @param[in] filter The filter parameters (idx is ignored)
     //! @return the number of DreamPicoPort devices
     static std::uint32_t getCount(const DppDevice::Filter& filter);

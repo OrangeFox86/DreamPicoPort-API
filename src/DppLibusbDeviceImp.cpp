@@ -916,6 +916,48 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::find(const DppDevice::Fi
     );
 }
 
+std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::open(intptr_t fd)
+{
+    std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context();
+
+    std::unique_ptr<libusb_device_handle, LibusbDeviceHandleDeleter> deviceHandle;
+
+    {
+        libusb_device_handle *handle;
+        int r = libusb_wrap_sys_device(libusbContext.get(), fd, &handle);
+
+        if (r < 0)
+        {
+            return nullptr;
+        }
+
+        deviceHandle.reset(handle);
+    }
+
+    std::unique_ptr<libusb_device_descriptor> desc = std::make_unique<libusb_device_descriptor>(libusb_device_descriptor{});
+    (void)libusb_get_device_descriptor(libusb_get_device(deviceHandle.get()), desc.get());
+
+    unsigned char serial[256] = {};
+
+    if (desc->iSerialNumber > 0) {
+        (void)libusb_get_string_descriptor_ascii(
+            deviceHandle.get(),
+            desc->iSerialNumber,
+            serial,
+            sizeof(serial)
+        );
+    }
+
+    std::string serialStr(reinterpret_cast<char*>(serial));
+
+    return std::make_unique<DppLibusbDeviceImp>(
+        serialStr,
+        std::move(desc),
+        std::move(libusbContext),
+        std::move(deviceHandle)
+    );
+}
+
 std::uint32_t DppLibusbDeviceImp::getCount(const DppDevice::Filter& filter)
 {
     std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context();

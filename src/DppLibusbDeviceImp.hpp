@@ -158,8 +158,12 @@ private:
     std::unique_ptr<libusb_device*, LibusbDeviceListDeleter> mLibusbDeviceList;
 };
 
+//! Create a new libusb_context
+//! @param[in] options The options to pass to the new context
 //! @return a new unique_pointer to a libusb_context
-std::unique_ptr<libusb_context, LibusbContextDeleter> make_libusb_context();
+std::unique_ptr<libusb_context, LibusbContextDeleter> make_libusb_context(
+    std::initializer_list<libusb_init_option> options = {}
+);
 
 //! @return a new unique_pointer to a libusb_device_handle
 std::unique_ptr<libusb_device_handle, LibusbDeviceHandleDeleter> make_libusb_device_handle(libusb_device* dev);

@@ -90,21 +90,18 @@ LibusbDeviceList::iterator LibusbDeviceList::end() const
     return iterator(mLibusbDeviceList.get(), mCount);
 }
 
-std::unique_ptr<libusb_context, LibusbContextDeleter> make_libusb_context()
+std::unique_ptr<libusb_context, LibusbContextDeleter> make_libusb_context(
+    std::initializer_list<libusb_init_option> options
+)
 {
-    std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext;
-
+    libusb_context *ctx = nullptr;
+    int r = libusb_init_context(&ctx, options.begin(), static_cast<int>(options.size()));
+    if (r < 0)
     {
-        libusb_context *ctx = nullptr;
-        int r = libusb_init(&ctx);
-        if (r < 0)
-        {
-            return nullptr;
-        }
-        libusbContext.reset(ctx);
+        return nullptr;
     }
 
-    return libusbContext;
+    return std::unique_ptr<libusb_context, LibusbContextDeleter>(ctx);
 }
 
 //! @return a new unique_pointer to a libusb_device_handle
@@ -903,6 +900,11 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::find(const DppDevice::Fi
 {
     std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context();
 
+    if (!libusbContext)
+    {
+        return nullptr;
+    }
+
     FindResult foundDevice = find_dpp_device(libusbContext, filter);
     if (!foundDevice.desc || !foundDevice.devHandle)
     {
@@ -920,9 +922,9 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::find(const DppDevice::Fi
 std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::open(intptr_t fd)
 {
     // Disable discovery in order to allow context to be created on Android
-    libusb_set_option(NULL, LIBUSB_OPTION_NO_DEVICE_DISCOVERY);
-
-    std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context();
+    std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context(
+        {{LIBUSB_OPTION_NO_DEVICE_DISCOVERY}}
+    );
 
     if (!libusbContext)
     {
@@ -970,6 +972,11 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::open(intptr_t fd)
 std::uint32_t DppLibusbDeviceImp::getCount(const DppDevice::Filter& filter)
 {
     std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context();
+
+    if (!libusbContext)
+    {
+        return 0;
+    }
 
     DppDevice::Filter filterCpy = filter;
     filterCpy.idx = (std::numeric_limits<std::int32_t>::max)();

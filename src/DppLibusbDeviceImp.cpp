@@ -103,6 +103,7 @@ std::unique_ptr<libusb_context, LibusbContextDeleter> make_libusb_context()
         }
         libusbContext.reset(ctx);
     }
+
     return libusbContext;
 }
 
@@ -918,7 +919,15 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::find(const DppDevice::Fi
 
 std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::open(intptr_t fd)
 {
+    // Disable discovery in order to allow context to be created on Android
+    libusb_set_option(NULL, LIBUSB_OPTION_NO_DEVICE_DISCOVERY);
+
     std::unique_ptr<libusb_context, LibusbContextDeleter> libusbContext = make_libusb_context();
+
+    if (!libusbContext)
+    {
+        return nullptr;
+    }
 
     std::unique_ptr<libusb_device_handle, LibusbDeviceHandleDeleter> deviceHandle;
 

@@ -320,7 +320,7 @@ DppDevice::DppDevice(std::unique_ptr<DppDeviceImp>&& dev) : mImp(std::move(dev))
 DppDevice::~DppDevice()
 {}
 
-std::unique_ptr<DppDevice> DppDevice::make(std::unique_ptr<DppDeviceImp>& dppDeviceImp)
+std::unique_ptr<DppDevice> DppDevice::make(std::unique_ptr<DppDeviceImp>&& dppDeviceImp)
 {
     if (!dppDeviceImp)
     {
@@ -347,7 +347,7 @@ std::unique_ptr<DppDevice> DppDevice::find(const Filter& filter)
     return nullptr;
 #endif
 
-    return make(dppDeviceImp);
+    return make(std::move(dppDeviceImp));
 }
 
 std::unique_ptr<DppDevice> DppDevice::open(intptr_t fd)
@@ -360,7 +360,7 @@ std::unique_ptr<DppDevice> DppDevice::open(intptr_t fd)
     return nullptr;
 #endif
 
-    return make(dppDeviceImp);
+    return make(std::move(dppDeviceImp));
 }
 
 std::uint32_t DppDevice::getCount(const Filter& filter)

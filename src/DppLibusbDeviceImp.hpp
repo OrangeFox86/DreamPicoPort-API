@@ -38,6 +38,7 @@
 #include <functional>
 #include <algorithm>
 #include <unordered_map>
+#include <initializer_list>
 
 namespace dpp_api
 {

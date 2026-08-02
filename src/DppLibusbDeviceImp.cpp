@@ -95,7 +95,8 @@ std::unique_ptr<libusb_context, LibusbContextDeleter> make_libusb_context(
 )
 {
     libusb_context *ctx = nullptr;
-    int r = libusb_init_context(&ctx, options.begin(), static_cast<int>(options.size()));
+    const libusb_init_option* opts = (options.size() > 0) ? options.begin() : nullptr;
+    int r = libusb_init_context(&ctx, opts, static_cast<int>(options.size()));
     if (r < 0)
     {
         return nullptr;
@@ -946,12 +947,24 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::open(intptr_t fd)
     }
 
     std::unique_ptr<libusb_device_descriptor> desc = std::make_unique<libusb_device_descriptor>(libusb_device_descriptor{});
-    (void)libusb_get_device_descriptor(libusb_get_device(deviceHandle.get()), desc.get());
+
+    libusb_device* dev = libusb_get_device(deviceHandle.get());
+    if (!dev)
+    {
+        return nullptr;
+    }
+
+    int r = libusb_get_device_descriptor(dev, desc.get());
+    if (r < 0)
+    {
+        return nullptr;
+    }
 
     unsigned char serial[256] = {};
+    int serialLen = 0;
 
     if (desc->iSerialNumber > 0) {
-        (void)libusb_get_string_descriptor_ascii(
+        int serialLen = libusb_get_string_descriptor_ascii(
             deviceHandle.get(),
             desc->iSerialNumber,
             serial,
@@ -959,7 +972,10 @@ std::unique_ptr<DppLibusbDeviceImp> DppLibusbDeviceImp::open(intptr_t fd)
         );
     }
 
-    std::string serialStr(reinterpret_cast<char*>(serial));
+    std::string serialStr;
+    if (serialLen > 0) {
+        serialStr.assign(reinterpret_cast<const char*>(serial), static_cast<std::size_t>(serialLen));
+    }
 
     return std::make_unique<DppLibusbDeviceImp>(
         serialStr,

@@ -385,7 +385,7 @@ private:
     //! Creates a new unique pointer
     //! @param dppDeviceImp Pointer to internal implementation
     //! @return a new DppDevice
-    static std::unique_ptr<DppDevice> make(std::unique_ptr<class DppDeviceImp>& dppDeviceImp);
+    static std::unique_ptr<DppDevice> make(std::unique_ptr<class DppDeviceImp>&& dppDeviceImp);
 
 public:
     //! Destructor

@@ -690,14 +690,17 @@ DppDeviceImp::ReadInitResult DppLibusbDeviceImp::readInit()
     }
 
     // Blocking read for 25 ms to clear out anything stuck in the read buffer or initial halt
-    std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
-    const std::chrono::system_clock::time_point readDeadline = now + std::chrono::milliseconds(25);
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point readDeadline = now + std::chrono::milliseconds(25);
     while (now < readDeadline)
     {
         int transferred = 0;
         unsigned char dummyBuff[512];
-        const unsigned int timeoutMs =
-            std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now).count();
+        // Minimum wait of 5 ms to avoid a timeout of 0 which means "wait forever" in libusb
+        const unsigned int timeoutMs = static_cast<unsigned int>((std::max<std::chrono::milliseconds::rep>)(
+            5,
+            std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now).count()
+        ));
 
         int xferResult = libusb_bulk_transfer(
             mLibusbDeviceHandle.get(),
@@ -727,7 +730,7 @@ DppDeviceImp::ReadInitResult DppLibusbDeviceImp::readInit()
             return ReadInitResult::kFailure;
         }
 
-        now = std::chrono::system_clock::now();
+        now = std::chrono::steady_clock::now();
     }
 
     // Create all new transfers

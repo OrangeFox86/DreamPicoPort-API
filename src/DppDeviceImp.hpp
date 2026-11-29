@@ -288,7 +288,7 @@ private:
         //! The callback to use when this message is received
         std::function<void(std::int16_t cmd, std::vector<std::uint8_t>& payload)> callback;
         //! Iterator into the timeout map which should be removed once the message is received
-        std::multimap<std::chrono::system_clock::time_point, std::uint64_t>::iterator timeoutMapIter;
+        std::multimap<std::chrono::steady_clock::time_point, std::uint64_t>::iterator timeoutMapIter;
     };
 
     //! The map type which links return address to FunctionLookupMapEntry
@@ -307,7 +307,7 @@ private:
     //! Maps return address to FunctionLookupMapEntry
     FunctionLookupMap mFnLookup;
     //! This is used to organize chronologically the timeout values for each key in the above mFnLookup
-    std::multimap<std::chrono::system_clock::time_point, std::uint64_t> mTimeoutLookup;
+    std::multimap<std::chrono::steady_clock::time_point, std::uint64_t> mTimeoutLookup;
     //! Condition variable signaled when data is added to one of the lookups, waited on within mProcessThread
     std::condition_variable mProcessCv;
     //! Mutex used to serialize access to mFnLookup, mTimeoutLookup, and mProcessCv

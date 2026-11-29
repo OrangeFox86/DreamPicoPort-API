@@ -24,6 +24,7 @@
 
 #include "DppWinRtDeviceImp.hpp"
 
+#include <algorithm>
 #include <future>
 #include <chrono>
 #include <type_traits>
@@ -46,8 +47,8 @@ using namespace winrt::Windows::Storage;
 namespace dpp_api {
 
 //! Helper to provide the correct "null" default value for a type.
-//! C++/WinRT projected types (classes) are best initialized with nullptr, 
-//! while primitive types (int, bool, etc.) must use T{} since they don't 
+//! C++/WinRT projected types (classes) are best initialized with nullptr,
+//! while primitive types (int, bool, etc.) must use T{} since they don't
 //! support nullptr. This distinction is enforced more strictly in C++20.
 template <typename T>
 static constexpr T get_winrt_default()
@@ -573,13 +574,17 @@ DppDeviceImp::ReadInitResult DppWinRtDeviceImp::readInit()
     mReading = true;
 
     // Blocking read for 25 ms to clear out anything stuck in the read buffer or initial halt
-    std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
-    const std::chrono::system_clock::time_point readDeadline = now + std::chrono::milliseconds(25);
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point readDeadline = now + std::chrono::milliseconds(25);
     while (now < readDeadline)
     {
         int transferred = 0;
         unsigned char dummyBuff[512];
-        std::chrono::milliseconds timeout = std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now);
+        // Minimum wait of 5 ms to avoid spinning on sub-millisecond remainders
+        std::chrono::milliseconds timeout = (std::max)(
+            std::chrono::milliseconds(5),
+            std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now)
+        );
 
         bool readResult = winrt_async_get<bool>(
             [&]()
@@ -603,7 +608,7 @@ DppDeviceImp::ReadInitResult DppWinRtDeviceImp::readInit()
             return ReadInitResult::kFailure;
         }
 
-        now = std::chrono::system_clock::now();
+        now = std::chrono::steady_clock::now();
     }
 
     nextTransferIn();

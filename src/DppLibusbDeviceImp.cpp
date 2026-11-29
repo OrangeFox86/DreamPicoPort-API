@@ -690,8 +690,8 @@ DppDeviceImp::ReadInitResult DppLibusbDeviceImp::readInit()
     }
 
     // Blocking read for 25 ms to clear out anything stuck in the read buffer or initial halt
-    std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
-    const std::chrono::system_clock::time_point readDeadline = now + std::chrono::milliseconds(25);
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point readDeadline = now + std::chrono::milliseconds(25);
     while (now < readDeadline)
     {
         int transferred = 0;
@@ -730,7 +730,7 @@ DppDeviceImp::ReadInitResult DppLibusbDeviceImp::readInit()
             return ReadInitResult::kFailure;
         }
 
-        now = std::chrono::system_clock::now();
+        now = std::chrono::steady_clock::now();
     }
 
     // Create all new transfers

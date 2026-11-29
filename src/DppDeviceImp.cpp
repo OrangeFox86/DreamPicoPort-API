@@ -196,8 +196,8 @@ std::uint64_t DppDeviceImp::send(
 
         if (respFn)
         {
-            std::chrono::system_clock::time_point expiration =
-                std::chrono::system_clock::now() + std::chrono::milliseconds(timeoutMs);
+            std::chrono::steady_clock::time_point expiration =
+                std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 
             FunctionLookupMapEntry entry;
             entry.callback = respFn;
@@ -415,7 +415,7 @@ void DppDeviceImp::processEntrypoint()
             }
             else
             {
-                std::chrono::system_clock::time_point nextTimePoint = mTimeoutLookup.begin()->first;
+                std::chrono::steady_clock::time_point nextTimePoint = mTimeoutLookup.begin()->first;
                 waitResult = mProcessCv.wait_until(
                     lock,
                     nextTimePoint,
@@ -464,7 +464,7 @@ void DppDeviceImp::processEntrypoint()
             else
             {
                 // Accumulate timeout functions
-                std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
+                std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 
                 for (auto iter = mTimeoutLookup.begin(); iter != mTimeoutLookup.end();)
                 {

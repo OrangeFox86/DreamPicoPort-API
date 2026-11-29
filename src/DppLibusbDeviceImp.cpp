@@ -696,9 +696,9 @@ DppDeviceImp::ReadInitResult DppLibusbDeviceImp::readInit()
     {
         int transferred = 0;
         unsigned char dummyBuff[512];
-        // A timeout of 0 means "wait forever" in libusb, so never truncate the remaining time down to 0
+        // Minimum wait of 5 ms to avoid a timeout of 0 which means "wait forever" in libusb
         const unsigned int timeoutMs = static_cast<unsigned int>((std::max<std::chrono::milliseconds::rep>)(
-            1,
+            5,
             std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now).count()
         ));
 

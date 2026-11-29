@@ -1,6 +1,8 @@
 # DreamPicoPort-API
 USB-host-side API for host-mode DreamPicoPort
 
+The project version is maintained in [VERSION](VERSION) and used by both Conan and CMake.
+
 ## Compiling Using Conan
 
 If [conan](https://conan.io) is installed, it may be used to compile this API. Simply execute the following within this repository's root directory.

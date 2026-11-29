@@ -696,8 +696,11 @@ DppDeviceImp::ReadInitResult DppLibusbDeviceImp::readInit()
     {
         int transferred = 0;
         unsigned char dummyBuff[512];
-        const unsigned int timeoutMs =
-            std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now).count();
+        // A timeout of 0 means "wait forever" in libusb, so never truncate the remaining time down to 0
+        const unsigned int timeoutMs = static_cast<unsigned int>((std::max<std::chrono::milliseconds::rep>)(
+            1,
+            std::chrono::duration_cast<std::chrono::milliseconds>(readDeadline - now).count()
+        ));
 
         int xferResult = libusb_bulk_transfer(
             mLibusbDeviceHandle.get(),

@@ -1,13 +1,12 @@
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeToolchain, CMakeDeps
-from conan.tools.files import copy as conan_copy
+from conan.tools.files import copy as conan_copy, load
 import os
 import sys
 import time
 
 class DreamPicoPortConan(ConanFile):
     name = "dream_pico_port_api"
-    version = "1.1.1"
     package_type = "library"
     license = "MIT"
     author = "James M Smith"
@@ -28,11 +27,16 @@ class DreamPicoPortConan(ConanFile):
         "tests": False,
         "with_libusb": False
     }
+    exports = "VERSION"
     exports_sources = [
         "CMakeLists.txt",
+        "VERSION",
         "src/*",
         "test/*"
     ]
+
+    def set_version(self):
+        self.version = load(self, os.path.join(self.recipe_folder, "VERSION")).strip()
 
     def requirements(self):
         if self.options.get_safe("with_libusb", True):

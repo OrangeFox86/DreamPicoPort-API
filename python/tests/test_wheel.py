@@ -28,6 +28,19 @@ def main():
     if sys.platform == "darwin":
         dependencies = subprocess.check_output(["otool", "-L", str(installed / "dream_pico_port_api" / native)], text=True)
         assert "libusb" not in dependencies.lower(), dependencies
+        architectures = {"arm64", "x86_64"}
+        for library in (installed / "dream_pico_port_api").glob("*.dylib"):
+            architectures.intersection_update(
+                subprocess.check_output(["lipo", "-archs", str(library)], text=True).split()
+            )
+        if architectures == {"arm64", "x86_64"}:
+            architecture = "universal2"
+        else:
+            assert len(architectures) == 1, architectures
+            architecture = next(iter(architectures))
+        assert wheel.name.endswith("_" + architecture + ".whl"), wheel.name
+        platform = wheel.name[:-4].rsplit("-", 1)[1]
+        assert f"Tag: py3-none-{platform}\n" in metadata, metadata
     elif sys.platform.startswith("linux"):
         dependencies = subprocess.check_output(["readelf", "-d", str(installed / "dream_pico_port_api" / native)], text=True)
         assert "libusb" not in dependencies.lower(), dependencies

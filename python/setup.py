@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 from setuptools import Distribution, setup
@@ -25,6 +26,23 @@ class PlatformDistribution(Distribution):
 class PlatformWheel(bdist_wheel):
     def get_tag(self):
         _, _, platform = super().get_tag()
+        if platform.startswith("macosx_"):
+            libraries = [os.environ["DPP_NATIVE_LIBRARY"]]
+            if os.environ.get("DPP_LIBUSB_LIBRARY"):
+                libraries.append(os.environ["DPP_LIBUSB_LIBRARY"])
+            architectures = {"arm64", "x86_64"}
+            for library in libraries:
+                architectures.intersection_update(
+                    subprocess.check_output(["lipo", "-archs", library], text=True).split()
+                )
+            if architectures == {"arm64", "x86_64"}:
+                architecture = "universal2"
+            elif len(architectures) == 1:
+                architecture = next(iter(architectures))
+            else:
+                raise ValueError("The bundled macOS libraries have no supported architecture in common")
+            prefix, major, minor, _ = platform.split("_", 3)
+            platform = f"{prefix}_{major}_{minor}_{architecture}"
         return "py3", "none", platform
 
 

@@ -132,7 +132,7 @@ namespace msg
 namespace rx
 {
 
-struct Msg
+struct DREAM_PICO_PORT_API Msg
 {
     //! One of kCmd* values
     std::int16_t cmd = kCmdSendFailure;
@@ -153,7 +153,7 @@ struct Msg
     static constexpr const std::int16_t kCmdDisconnect = -3;
 };
 
-struct Maple32 : Msg
+struct DREAM_PICO_PORT_API Maple32 : Msg
 {
     //! when cmd is kCmdSuccess, the returned maple payload
     std::vector<std::uint32_t> packet;
@@ -164,7 +164,7 @@ struct Maple32 : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct Maple : Msg
+struct DREAM_PICO_PORT_API Maple : Msg
 {
     //! when cmd is kCmdSuccess, the returned maple payload
     std::vector<std::uint8_t> packet;
@@ -175,7 +175,7 @@ struct Maple : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct PlayerReset : Msg
+struct DREAM_PICO_PORT_API PlayerReset : Msg
 {
     //! Number of players that have been reset
     std::uint8_t numReset = 0;
@@ -186,7 +186,7 @@ struct PlayerReset : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct ChangePlayerDisplay : Msg
+struct DREAM_PICO_PORT_API ChangePlayerDisplay : Msg
 {
     //! Internally called to set data based on received payload
     //! @param[in] cmd The received command
@@ -194,7 +194,7 @@ struct ChangePlayerDisplay : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct GetDcSummary : Msg
+struct DREAM_PICO_PORT_API GetDcSummary : Msg
 {
     //! When cmd is kCmdSuccess, this contains peripheral summary data
     //! - Each element in the outer vector represents a peripheral in order (first is main)
@@ -208,7 +208,7 @@ struct GetDcSummary : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct GetInterfaceVersion : Msg
+struct DREAM_PICO_PORT_API GetInterfaceVersion : Msg
 {
     //! Major version number
     std::uint8_t verMajor = 0;
@@ -221,7 +221,7 @@ struct GetInterfaceVersion : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct GetControllerState : Msg
+struct DREAM_PICO_PORT_API GetControllerState : Msg
 {
     //! When cmd is kCmdSuccess, the current controller state
     ControllerState controllerState;
@@ -232,7 +232,7 @@ struct GetControllerState : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct RefreshGamepad : Msg
+struct DREAM_PICO_PORT_API RefreshGamepad : Msg
 {
     //! Internally called to set data based on received payload
     //! @param[in] cmd The received command
@@ -240,7 +240,7 @@ struct RefreshGamepad : Msg
     virtual void set(std::int16_t cmd, std::vector<std::uint8_t>& payload);
 };
 
-struct GetConnectedGamepads : Msg
+struct DREAM_PICO_PORT_API GetConnectedGamepads : Msg
 {
     //! Controller connection state for each controller
     std::array<GamepadConnectionState, 4> gamepadConnectionStates;
@@ -268,7 +268,7 @@ struct Maple32
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct Maple
@@ -284,7 +284,7 @@ struct Maple
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct PlayerReset
@@ -297,7 +297,7 @@ struct PlayerReset
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct ChangePlayerDisplay
@@ -312,7 +312,7 @@ struct ChangePlayerDisplay
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct GetDcSummary
@@ -325,7 +325,7 @@ struct GetDcSummary
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct GetInterfaceVersion
@@ -335,7 +335,7 @@ struct GetInterfaceVersion
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct GetControllerState
@@ -348,7 +348,7 @@ struct GetControllerState
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct RefreshGamepad
@@ -361,7 +361,7 @@ struct RefreshGamepad
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 struct GetConnectedGamepads
@@ -371,7 +371,7 @@ struct GetConnectedGamepads
 
     //! Internally called to pack this message into outgoing data
     //! @return pair containing command and payload for the message
-    std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
+    DREAM_PICO_PORT_API std::pair<std::uint8_t, std::vector<std::uint8_t>> get() const;
 };
 
 } // namespace tx

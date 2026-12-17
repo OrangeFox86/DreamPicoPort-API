@@ -53,7 +53,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libudev-dev patchelf
+          sudo apt-get install -y libudev-dev
       - name: Set macOS deployment target
         if: runner.os == 'macOS'
         run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
@@ -95,7 +95,7 @@ jobs:
           python -m pip install build
           python -m build --wheel --outdir build/unrepaired-wheels python
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            python -m pip install auditwheel wheel
+            python -m pip install auditwheel wheel "patchelf>=0.14.5"
             python -m wheel unpack build/unrepaired-wheels/*.whl --dest build/unpacked-wheel
             package=(build/unpacked-wheel/dream_pico_port_api-*/dream_pico_port_api)
             cp /usr/share/doc/libudev1/copyright "${package[0]}/COPYRIGHT.libudev"
@@ -123,7 +123,8 @@ jobs:
 
   publish:
     name: Publish wheels to PyPI
-    if: github.event_name == 'release'
+    # Temporary: remove push publishing before merging.
+    if: github.event_name == 'release' || github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -1,6 +1,8 @@
 #ifndef __DREAM_PICO_PORT_API_HPP__
 #define __DREAM_PICO_PORT_API_HPP__
 
+//! @file Dream Pico Port API C++ header.
+
 // MIT License
 //
 // Copyright (c) 2025 James Smith of OrangeFox86

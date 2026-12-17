@@ -1,0 +1,153 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            runner: windows-2022
+          - name: ubuntu-22.04-x64
+            runner: ubuntu-22.04
+          - name: ubuntu-22.04-arm64
+            runner: ubuntu-22.04-arm
+          - name: macos-intel
+            runner: macos-15-intel
+          - name: macos-arm64
+            runner: macos-15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Verify release version
+        if: github.event_name == 'release'
+        run: |
+          expected="v$(tr -d '\r\n' < VERSION)"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "Release tag must be $expected, not $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev patchelf
+      - name: Set macOS deployment target
+        if: runner.os == 'macOS'
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+      - name: Configure native library and tests
+        run: >-
+          cmake -S . -B build/ci
+          -DDREAMPICOPORT_API_BUILD_SHARED_LIBS=ON
+          -DDREAMPICOPORT_TESTS=ON
+          -DLIBUSB_BUILD_SHARED_LIBS=OFF
+          -DCMAKE_BUILD_TYPE=Release
+      - name: Build native library and tests
+        run: cmake --build build/ci --config Release --parallel
+      - name: Add Windows DLL directories
+        if: runner.os == 'Windows'
+        run: |
+          python -c "from pathlib import Path; import os; p=Path('build/ci'); f=open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8'); [f.write(str(d)+'\n') for d in {x.resolve().parent for x in p.rglob('*.dll')}]; f.close()"
+      - name: Verify and run native and wrapper tests
+        run: |
+          ctest --test-dir build/ci -C Release --show-only=json-v1 > build/ci/tests.json
+          python -c "import json; d=json.load(open('build/ci/tests.json')); actual={t['name'] for t in d['tests']}; required={'dream_pico_port_c_test','dream_pico_port_c_link_test','dream_pico_port_python_test','dream_pico_port_csharp_test'}; missing=required-actual; assert not missing, f'Missing tests: {missing}'"
+          ctest --test-dir build/ci -C Release --output-on-failure --no-tests=error
+      - name: Stage native and C# libraries
+        run: |
+          cmake --install build/ci --config Release --prefix "$GITHUB_WORKSPACE/build/artifacts/native"
+          dotnet build csharp/DreamPicoPort/DreamPicoPort.csproj --configuration Release --output build/artifacts/dotnet
+          cp LICENSE build/artifacts/
+          cp ext/libusb-cmake/libusb/COPYING build/artifacts/LICENSE.libusb
+          cp ext/libusb-cmake/libusb/AUTHORS build/artifacts/AUTHORS.libusb
+          python -c "import subprocess; from pathlib import Path; rev=subprocess.check_output(['git','-C','ext/libusb-cmake','rev-parse','HEAD'], text=True).strip(); Path('build/artifacts/LIBUSB_SOURCE.txt').write_text('https://github.com/libusb/libusb-cmake/tree/'+rev+'/libusb\n', encoding='utf-8')"
+          mkdir -p build/artifacts/sources
+          python -c "import subprocess; from pathlib import Path; dest=Path('build/artifacts/sources').resolve(); subprocess.run(['git','archive','--format=zip','--output',str(dest / 'dreampicoport.zip'),'HEAD'],check=True); subprocess.run(['git','-C','ext/libusb-cmake','archive','--format=zip','--output',str(dest / 'libusb-cmake.zip'),'HEAD'],check=True)"
+      - name: Select native binary for wheel
+        run: |
+          python -c "import os,sys,subprocess; from pathlib import Path; root=Path('build/artifacts/native') / ('bin' if sys.platform == 'win32' else 'lib'); name='dream_pico_port_api.dll' if sys.platform == 'win32' else ('libdream_pico_port_api.dylib' if sys.platform == 'darwin' else 'libdream_pico_port_api.so'); native=(root / name).resolve(strict=True); rev=subprocess.check_output(['git','-C','ext/libusb-cmake','rev-parse','HEAD'], text=True).strip(); source=subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip(); f=open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8'); f.write('DPP_NATIVE_LIBRARY='+str(native)+'\nDPP_LIBUSB_REVISION='+rev+'\nDPP_SOURCE_REVISION='+source+'\n'); f.close()"
+      - name: Test installed native library with C#
+        run: DPP_TEST_LIBRARY="$DPP_NATIVE_LIBRARY" dotnet run --configuration Release --project csharp/DreamPicoPort.Tests -- --smoke-real
+      - name: Build and test installed wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir build/unrepaired-wheels python
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            python -m pip install auditwheel wheel
+            python -m wheel unpack build/unrepaired-wheels/*.whl --dest build/unpacked-wheel
+            package=(build/unpacked-wheel/dream_pico_port_api-*/dream_pico_port_api)
+            cp /usr/share/doc/libudev1/copyright "${package[0]}/COPYRIGHT.libudev"
+            cp /usr/share/common-licenses/LGPL-2.1 "${package[0]}/LICENSE.libudev"
+            python -c "from pathlib import Path; import subprocess, sys; from urllib.parse import quote; name, version = subprocess.check_output(['dpkg-query', '-W', '-f=\${source:Package} \${source:Version}', 'libudev1'], text=True).split(); Path(sys.argv[1], 'LIBUDEV_SOURCE.txt').write_text('The bundled libudev source is available at:\nhttps://launchpad.net/ubuntu/+source/' + quote(name, safe='') + '/' + quote(version, safe='') + '\n', encoding='utf-8')" "${package[0]}"
+            mkdir -p build/licensed-wheels
+            python -m wheel pack build/unpacked-wheel/dream_pico_port_api-* --dest-dir build/licensed-wheels
+            python -m auditwheel repair build/licensed-wheels/*.whl --wheel-dir build/artifacts/wheels
+            repaired=(build/artifacts/wheels/*manylinux*.whl)
+            if [[ ${#repaired[@]} -ne 1 || ! -f "${repaired[0]}" ]]; then
+              echo "Expected exactly one manylinux wheel" >&2
+              exit 1
+            fi
+          else
+            mkdir -p build/artifacts/wheels
+            cp build/unrepaired-wheels/*.whl build/artifacts/wheels/
+          fi
+          python -m pip install --no-deps --target build/wheel-test build/artifacts/wheels/*.whl
+          python python/tests/test_wheel.py build/artifacts/wheels/*.whl build/wheel-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dreampicoport-${{ matrix.name }}
+          path: build/artifacts/
+          if-no-files-found: error
+
+  publish:
+    name: Publish wheels to PyPI
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dreampicoport-*
+          path: artifacts
+      - name: Collect tested wheels
+        shell: bash
+        run: |
+          mkdir dist
+          for platform in windows-x64 ubuntu-22.04-x64 ubuntu-22.04-arm64 macos-intel macos-arm64; do
+            wheels=(artifacts/dreampicoport-"$platform"/wheels/*.whl)
+            if [[ ${#wheels[@]} -ne 1 || ! -f "${wheels[0]}" ]]; then
+              echo "Expected exactly one wheel for $platform" >&2
+              exit 1
+            fi
+            if [[ -e "dist/$(basename "${wheels[0]}")" ]]; then
+              echo "Duplicate wheel filename: ${wheels[0]}" >&2
+              exit 1
+            fi
+            cp "${wheels[0]}" dist/
+          done
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

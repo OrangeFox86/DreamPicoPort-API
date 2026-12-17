@@ -1,0 +1,100 @@
+import gc
+import os
+import threading
+import unittest
+from unittest import mock
+
+import dream_pico_port_api as dpp
+
+
+class LibraryLoadingTests(unittest.TestCase):
+    def test_windows_loads_adjacent_libusb_first(self):
+        native = os.path.abspath(os.path.join("libraries", "dream_pico_port_api.dll"))
+        dependency = os.path.join(os.path.dirname(native), "libusb-1.0.dll")
+        with mock.patch.object(dpp.sys, "platform", "win32"), \
+             mock.patch.object(dpp.os.path, "isfile", return_value=True), \
+             mock.patch.object(dpp.C, "CDLL") as loader, \
+             mock.patch.object(dpp, "_configure"):
+            library = dpp.Library(native)
+        self.assertEqual(loader.call_args_list, [mock.call(dependency), mock.call(native)])
+        self.assertIs(library._libusb, loader.return_value)
+
+
+class DeviceTests(unittest.TestCase):
+    def setUp(self):
+        self.library = dpp.Library(os.environ["DPP_TEST_LIBRARY"])
+        self.device = self.library.find()
+        self.addCleanup(self.device.close)
+
+    def test_device_and_errors(self):
+        self.assertEqual(self.library.count(dpp.Filter()), 1)
+        self.assertEqual(self.device.serial, "fake")
+        self.assertEqual(self.device.version, (1, 2, 3))
+        self.assertEqual((self.device.interface_number, self.device.ep_in, self.device.ep_out),
+                         (2, 0x81, 1))
+        with self.assertRaises(dpp.DreamPicoPortError):
+            self.device.send_get_interface_version()
+        with self.assertRaises(ValueError):
+            self.device.send_get_controller_state(256)
+        self.device.close()
+        with self.assertRaises(RuntimeError):
+            self.device.connect()
+
+    def test_commands_and_copied_responses(self):
+        self.device.connect()
+        self.assertTrue(self.device.is_connected)
+        maple = self.device.send_maple(b"\x01\x02\x03\x04", emu=True)
+        words = self.device.send_maple32([0x12345678])
+        summary = self.device.send_get_dc_summary(0)
+        self.assertEqual(maple.data, b"\x01\x02\x03\x04")
+        self.assertEqual(words.data, (0x12345678,))
+        self.assertEqual(summary.data, (((0x12345678, 42), (1, 2)), (), ((3, 4),)))
+        self.assertEqual(self.device.send_player_reset().data, 4)
+        self.assertEqual(self.device.send_change_player_display(1, 3).cmd, dpp.Command.SUCCESS)
+        self.assertEqual(self.device.send_get_interface_version().data, (3, 5))
+        state = self.device.send_get_controller_state(3).data
+        self.assertEqual((state.x, state.hat, state.buttons, state.pad), (1, 8, 513, 7))
+        self.assertEqual(self.device.send_refresh_gamepad(1).cmd, dpp.Command.SUCCESS)
+        self.assertEqual(self.device.send_get_connected_gamepads().data, (2, 1, 0, 0))
+        self.assertEqual(maple.data, b"\x01\x02\x03\x04")
+        self.assertEqual(self.device.send_maple(b"\xff\0\0\0", timeout_ms=5).cmd, dpp.Command.TIMEOUT)
+
+    def test_async_commands_and_disconnect(self):
+        disconnected = threading.Event()
+        self.device.connect(lambda reason: disconnected.set())
+        calls = [
+            (self.device.send_maple(b"\x01\x02\x03\x04", emu=True, asynchronous=True), b"\x01\x02\x03\x04"),
+            (self.device.send_maple32([0x12345678], asynchronous=True), (0x12345678,)),
+            (self.device.send_player_reset(asynchronous=True), 4),
+            (self.device.send_change_player_display(1, 3, asynchronous=True), None),
+            (self.device.send_get_dc_summary(0, asynchronous=True), (((0x12345678, 42), (1, 2)), (), ((3, 4),))),
+            (self.device.send_get_interface_version(asynchronous=True), (3, 5)),
+            (self.device.send_get_controller_state(3, asynchronous=True), None),
+            (self.device.send_refresh_gamepad(1, asynchronous=True), None),
+            (self.device.send_get_connected_gamepads(asynchronous=True), (2, 1, 0, 0)),
+            (self.device.send_raw(ord("Z"), b"\x09"), b"\x09"),
+        ]
+        for pending, expected in calls:
+            self.assertNotEqual(pending.id, 0)
+            response = pending.future.result(timeout=3)
+            self.assertEqual(response.cmd, dpp.Command.SUCCESS)
+            if expected is not None:
+                self.assertEqual(response.data, expected)
+        with self.assertRaises(dpp.DreamPicoPortError):
+            self.device.send_maple(b"\x01", asynchronous=True)
+        requests = [self.device.send_get_interface_version(asynchronous=True) for _ in range(50)]
+        gc.collect()
+        self.assertTrue(all(request.future.result(timeout=3).data == (3, 5) for request in requests))
+        pending = self.device.send_maple(b"\xff\0\0\0", timeout_ms=10, asynchronous=True)
+        gc.collect()
+        self.assertEqual(pending.future.result(timeout=3).cmd, dpp.Command.TIMEOUT)
+        pending = self.device.send_maple(b"\xff\0\0\0", timeout_ms=10000, asynchronous=True)
+        self.device.disconnect()
+        self.assertEqual(pending.future.result(timeout=3).cmd, dpp.Command.DISCONNECT)
+        self.assertTrue(disconnected.wait(3))
+        with self.assertRaises(dpp.DreamPicoPortError):
+            self.device.send_get_interface_version(asynchronous=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,3 +1,5 @@
+//! @file Implements the C++ interface within DreamPicoPortApi.hpp
+
 // MIT License
 //
 // Copyright (c) 2025 James Smith of OrangeFox86

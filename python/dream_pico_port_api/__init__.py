@@ -5,6 +5,7 @@ import ctypes.util
 import itertools
 import logging
 import os
+import queue
 import sys
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -317,7 +318,6 @@ _completion_executor = ThreadPoolExecutor(thread_name_prefix="dpp-completion")
 _pending = {}
 _pending_lock = threading.Lock()
 _tokens = itertools.count(1)
-_connected_devices = set()
 
 
 def _register_pending(device, future, response_type):
@@ -363,6 +363,26 @@ def _notify_disconnect(callback, reason):
         logging.getLogger(__name__).exception("Disconnect callback failed")
 
 
+def _close_finalized_device(device):
+    try:
+        device.close()
+    except Exception:
+        logging.getLogger(__name__).exception("Failed to close finalized device")
+
+
+# Finalizers can run on native callback threads or while executor locks are held.
+_cleanup_queue = queue.SimpleQueue()
+
+
+# This thread target ensures that cleanup is always handled within Python context.
+def _cleanup_devices():
+    while True:
+        _close_finalized_device(_cleanup_queue.get())
+
+
+threading.Thread(target=_cleanup_devices, name="dpp-cleanup", daemon=True).start()
+
+
 class Device:
     def __init__(self, library, handle):
         self._library = library
@@ -381,8 +401,10 @@ class Device:
                 self._library._lib.dpp_destroy(self._handle)
                 self._handle = None
                 self._disconnect_callback = None
-                with _pending_lock:
-                    _connected_devices.discard(self)
+
+    def __del__(self):
+        if getattr(self, "_handle", None):
+            _cleanup_queue.put(self)
 
     def __enter__(self):
         self._device()
@@ -448,15 +470,11 @@ class Device:
             callback = _DisconnectCallback(disconnected) if on_disconnect else _DisconnectCallback()
             self._library._check(self._library._lib.dpp_connect(self._device(), callback, None))
             self._disconnect_callback = callback
-            with _pending_lock:
-                _connected_devices.add(self)
 
     def disconnect(self):
         with self._lock:
             self._library._check(self._library._lib.dpp_disconnect(self._device()))
             self._disconnect_callback = None
-            with _pending_lock:
-                _connected_devices.discard(self)
 
     def _sync(self, name, args, timeout_ms):
         _integer(timeout_ms, 0, 0xffffffff, "timeout_ms")

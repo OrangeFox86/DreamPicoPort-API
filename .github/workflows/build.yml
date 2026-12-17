@@ -136,8 +136,7 @@ jobs:
 
   publish:
     name: Publish wheels to PyPI
-    # Temporary: remove push publishing before merging.
-    if: github.event_name == 'release' || github.event_name == 'push'
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:

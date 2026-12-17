@@ -1,5 +1,7 @@
 import gc
 import os
+import subprocess
+import sys
 import threading
 import unittest
 from unittest import mock
@@ -94,6 +96,80 @@ class DeviceTests(unittest.TestCase):
         self.assertTrue(disconnected.wait(3))
         with self.assertRaises(dpp.DreamPicoPortError):
             self.device.send_get_interface_version(asynchronous=True)
+
+    def test_unclosed_device_is_destroyed_once(self):
+        destroy = self.library._lib.dpp_destroy
+        destroyed = threading.Event()
+
+        def track_destroy(handle):
+            destroy(handle)
+            destroyed.set()
+
+        with mock.patch.object(self.library._lib, "dpp_destroy", side_effect=track_destroy) as tracked:
+            device = self.library.find()
+            del device
+            gc.collect()
+            self.assertTrue(destroyed.wait(5))
+            tracked.assert_called_once()
+
+    def test_connected_device_with_callback_cycle_is_finalized(self):
+        destroy = self.library._lib.dpp_destroy
+        destroyed = threading.Event()
+
+        def track_destroy(handle):
+            destroy(handle)
+            destroyed.set()
+
+        with mock.patch.object(self.library._lib, "dpp_destroy", side_effect=track_destroy) as tracked:
+            device = self.library.find()
+            device.connect(lambda reason, device=device: None)
+            del device
+            gc.collect()
+            self.assertTrue(destroyed.wait(5))
+            tracked.assert_called_once()
+
+    def test_finalization_after_native_callback_runs_off_callback_thread(self):
+        for raw in (False, True):
+            with self.subTest(raw=raw):
+                destroy = self.library._lib.dpp_destroy
+                destroyed = threading.Event()
+                destroy_threads = []
+
+                def track_destroy(handle):
+                    destroy_threads.append(threading.current_thread().name)
+                    destroy(handle)
+                    destroyed.set()
+
+                with mock.patch.object(self.library._lib, "dpp_destroy", side_effect=track_destroy):
+                    device = self.library.find()
+                    device.connect()
+                    if raw:
+                        pending = device.send_raw(ord("0"), b"\xff\0\0\0", timeout_ms=100)
+                    else:
+                        pending = device.send_maple(b"\xff\0\0\0", timeout_ms=100, asynchronous=True)
+                    del device
+                    gc.collect()
+                    self.assertEqual(pending.future.result(timeout=5).cmd, dpp.Command.TIMEOUT)
+                    self.assertTrue(destroyed.wait(5))
+                self.assertEqual(len(destroy_threads), 1)
+                self.assertEqual(destroy_threads[0], "dpp-cleanup")
+
+    def test_finalization_does_not_wait_for_completion_executor_lock(self):
+        script = """
+import gc
+import threading
+from unittest.mock import Mock
+import dream_pico_port_api as dpp
+destroyed = threading.Event()
+library = Mock()
+library._lib.dpp_destroy.side_effect = lambda handle: destroyed.set()
+device = dpp.Device(library, 1)
+with dpp._completion_executor._shutdown_lock:
+    del device
+    gc.collect()
+    assert destroyed.wait(5)
+"""
+        subprocess.run([sys.executable, "-c", script], check=True, timeout=10)
 
 
 if __name__ == "__main__":

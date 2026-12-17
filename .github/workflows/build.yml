@@ -139,6 +139,9 @@ jobs:
     if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/dream-pico-port-api/
     permissions:
       id-token: write
     steps:

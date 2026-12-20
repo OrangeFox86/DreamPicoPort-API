@@ -1,5 +1,7 @@
 """Python bindings for the DreamPicoPort C API."""
 
+from __future__ import annotations
+
 import ctypes as C
 import ctypes.util
 import itertools
@@ -11,6 +13,7 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import Callable, Optional, Tuple, Union
 
 
 class Status(IntEnum):
@@ -101,9 +104,58 @@ class ControllerState:
 
 
 @dataclass(frozen=True)
+class MapleData:
+    packet: bytes
+
+
+@dataclass(frozen=True)
+class Maple32Data:
+    packet: Tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class RawData:
+    payload: bytes
+
+
+@dataclass(frozen=True)
+class PlayerResetData:
+    num_reset: int
+
+
+@dataclass(frozen=True)
+class SummaryFunction:
+    code: int
+    definition: int
+
+
+@dataclass(frozen=True)
+class SummaryPeripheral:
+    functions: Tuple[SummaryFunction, ...]
+
+
+@dataclass(frozen=True)
+class SummaryData:
+    peripherals: Tuple[SummaryPeripheral, ...]
+
+
+@dataclass(frozen=True)
+class InterfaceVersionData:
+    major: int
+    minor: int
+
+
+@dataclass(frozen=True)
+class GamepadsData:
+    states: Tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Response:
     cmd: int
-    data: object = None
+    data: Optional[Union[MapleData, Maple32Data, RawData, PlayerResetData,
+                         SummaryData, InterfaceVersionData, ControllerState,
+                         GamepadsData]] = None
 
 
 @dataclass(frozen=True)
@@ -167,108 +219,79 @@ class _Gamepads(C.Structure):
     _fields_ = [("status", C.c_int), ("cmd", C.c_int16), ("states", C.c_uint8 * 4)]
 
 
-def _result_type(name, value_type):
-    return type(name, (C.Structure,), {"_fields_": [("status", C.c_int), ("value", value_type)]})
-
-
-_DeviceResult = _result_type("_DeviceResult", C.c_void_p)
-_CountResult = _result_type("_CountResult", C.c_uint32)
-_VersionResult = _result_type("_VersionResult", C.c_uint8 * 3)
-_IntResult = _result_type("_IntResult", C.c_int)
-_SizeResult = _result_type("_SizeResult", C.c_size_t)
-_U8Result = _result_type("_U8Result", C.c_uint8)
-_DisconnectCallback = C.CFUNCTYPE(None, C.c_char_p, C.c_void_p)
-_RawCallback = C.CFUNCTYPE(None, C.c_int16, C.POINTER(C.c_uint8), C.c_size_t, C.c_void_p)
-_TypedCallback = C.CFUNCTYPE(None, C.c_int, C.c_void_p, C.c_void_p)
-_COMMANDS = {
-    "maple": (_Maple, [C.POINTER(C.c_uint8), C.c_size_t, C.c_int]),
-    "maple32": (_Maple32, [C.POINTER(C.c_uint32), C.c_size_t, C.c_int]),
-    "player_reset": (_Reset, [C.c_int8]),
-    "change_player_display": (_Empty, [C.c_uint8, C.c_uint8]),
-    "get_dc_summary": (_Summary, [C.c_uint8]),
-    "get_interface_version": (_InterfaceVersion, []),
-    "get_controller_state": (_ControllerResponse, [C.c_uint8]),
-    "refresh_gamepad": (_Empty, [C.c_uint8]),
-    "get_connected_gamepads": (_Gamepads, []),
-}
-
-
-def _configure(lib):
-    def bind(name, result, *args):
-        fn = getattr(lib, "dpp_" + name)
-        fn.restype = result
-        fn.argtypes = list(args)
-
-    p = C.c_void_p
-    bind("last_error", C.c_char_p)
-    bind("filter_init", None, C.POINTER(_Filter))
-    bind("find", _DeviceResult, C.POINTER(_Filter))
-    bind("open", _DeviceResult, C.c_ssize_t)
-    bind("get_count", _CountResult, C.POINTER(_Filter))
-    bind("set_max_addr", None, C.c_uint64)
-    bind("destroy", None, p)
-    for name in ("get_serial", "get_device_error"):
-        bind(name, C.c_int, p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t))
-    for name, result in (("get_version", _VersionResult), ("is_connected", _IntResult),
-                         ("get_num_waiting", _SizeResult), ("get_interface_number", _IntResult),
-                         ("get_ep_in", _U8Result), ("get_ep_out", _U8Result)):
-        bind(name, result, p)
-    bind("connect", C.c_int, p, _DisconnectCallback, p)
-    bind("disconnect", C.c_int, p)
-    bind("send_raw", C.c_int, p, C.c_uint8, C.POINTER(C.c_uint8), C.c_size_t,
-         _RawCallback, p, C.c_uint32, C.POINTER(C.c_uint64))
-    for name, (response, args) in _COMMANDS.items():
-        bind("send_" + name, C.c_int, p, *args, _TypedCallback, p,
-             C.c_uint32, C.POINTER(C.c_uint64))
-        bind("send_" + name + "_sync", response, p, *args, C.c_uint32)
-
-
-def _native_filter(value):
-    if value is None:
-        return None
-    serial = value.serial.encode("utf-8")
-    if b"\0" in serial:
-        raise ValueError("serial must not contain NUL")
-    return _Filter(serial, _integer(value.index, 0, 0xffffffff, "index"),
-                   _integer(value.vendor_id, 0, 0xffff, "vendor_id"),
-                   _integer(value.product_id, 0, 0xffff, "product_id"),
-                   _integer(value.min_bcd_device, 0, 0xffff, "min_bcd_device"),
-                   _integer(value.max_bcd_device, 0, 0xffff, "max_bcd_device"))
-
-
 def _integer(value, minimum, maximum, name):
     if not isinstance(value, int) or not minimum <= value <= maximum:
         raise ValueError(f"{name} must be an integer in [{minimum}, {maximum}]")
     return value
 
 
-def _copy_response(response):
+def _copy_response(response) -> Response:
     cmd = response.cmd
     if cmd != Command.SUCCESS:
         return Response(cmd)
     if isinstance(response, _Maple):
-        data = bytes(response.packet[:response.count])
+        data = MapleData(bytes(response.packet[:response.count]))
     elif isinstance(response, _Maple32):
-        data = tuple(response.packet[:response.count])
+        data = Maple32Data(tuple(response.packet[:response.count]))
     elif isinstance(response, _Summary):
-        data = tuple(tuple((p.functions[j].code, p.functions[j].definition)
-                           for j in range(p.count))
-                     for p in response.peripherals[:response.count])
+        data = SummaryData(tuple(
+            SummaryPeripheral(tuple(SummaryFunction(p.functions[j].code, p.functions[j].definition)
+                                    for j in range(p.count)))
+            for p in response.peripherals[:response.count]
+        ))
     elif isinstance(response, _Reset):
-        data = response.num_reset
+        data = PlayerResetData(response.num_reset)
     elif isinstance(response, _InterfaceVersion):
-        data = (response.major, response.minor)
+        data = InterfaceVersionData(response.major, response.minor)
     elif isinstance(response, _ControllerResponse):
         s = response.state
         data = ControllerState(s.x, s.y, s.z, s.rz, s.rx, s.ry, s.hat, s.buttons, s.pad)
     elif isinstance(response, _Gamepads):
-        data = tuple(response.states)
+        data = GamepadsData(tuple(response.states))
     else:
         data = None
     return Response(cmd, data)
 
 
-class Library:
+class _Library:
+    def _result_type(name, value_type):
+        return type(name, (C.Structure,), {"_fields_": [("status", C.c_int), ("value", value_type)]})
+
+    @staticmethod
+    def _native_filter(value):
+        if value is None:
+            return None
+        serial = value.serial.encode("utf-8")
+        if b"\0" in serial:
+            raise ValueError("serial must not contain NUL")
+        return _Filter(serial, _integer(value.index, 0, 0xffffffff, "index"),
+                    _integer(value.vendor_id, 0, 0xffff, "vendor_id"),
+                    _integer(value.product_id, 0, 0xffff, "product_id"),
+                    _integer(value.min_bcd_device, 0, 0xffff, "min_bcd_device"),
+                    _integer(value.max_bcd_device, 0, 0xffff, "max_bcd_device"))
+
+    _DeviceResult = _result_type("_DeviceResult", C.c_void_p)
+    _CountResult = _result_type("_CountResult", C.c_uint32)
+    _VersionResult = _result_type("_VersionResult", C.c_uint8 * 3)
+    _IntResult = _result_type("_IntResult", C.c_int)
+    _SizeResult = _result_type("_SizeResult", C.c_size_t)
+    _U8Result = _result_type("_U8Result", C.c_uint8)
+    _result_type = staticmethod(_result_type)
+    _DisconnectCallback = C.CFUNCTYPE(None, C.c_char_p, C.c_void_p)
+    _RawCallback = C.CFUNCTYPE(None, C.c_int16, C.POINTER(C.c_uint8), C.c_size_t, C.c_void_p)
+    _TypedCallback = C.CFUNCTYPE(None, C.c_int, C.c_void_p, C.c_void_p)
+    _COMMANDS = {
+        "maple": (_Maple, [C.POINTER(C.c_uint8), C.c_size_t, C.c_int]),
+        "maple32": (_Maple32, [C.POINTER(C.c_uint32), C.c_size_t, C.c_int]),
+        "player_reset": (_Reset, [C.c_int8]),
+        "change_player_display": (_Empty, [C.c_uint8, C.c_uint8]),
+        "get_dc_summary": (_Summary, [C.c_uint8]),
+        "get_interface_version": (_InterfaceVersion, []),
+        "get_controller_state": (_ControllerResponse, [C.c_uint8]),
+        "refresh_gamepad": (_Empty, [C.c_uint8]),
+        "get_connected_gamepads": (_Gamepads, []),
+    }
+
     def __init__(self, path=None):
         if path is None:
             if sys.platform == "win32":
@@ -280,38 +303,94 @@ class Library:
             bundled = os.path.join(os.path.dirname(__file__), name)
             path = bundled if os.path.isfile(bundled) else ctypes.util.find_library("dream_pico_port_api")
         if not path:
-            raise OSError("DreamPicoPort shared library not found; pass its path to Library")
+            raise OSError("DreamPicoPort shared library not found")
         self._libusb = None
         if sys.platform == "win32" and os.path.isabs(path):
             dependency = os.path.join(os.path.dirname(path), "libusb-1.0.dll")
             if os.path.isfile(dependency):
                 self._libusb = C.CDLL(dependency)
         self._lib = C.CDLL(path)
-        _configure(self._lib)
+        self._configure()
+
+    def _configure(self):
+        def bind(name, result, *args):
+            fn = getattr(self._lib, "dpp_" + name)
+            fn.restype = result
+            fn.argtypes = list(args)
+
+        p = C.c_void_p
+        bind("last_error", C.c_char_p)
+        bind("filter_init", None, C.POINTER(_Filter))
+        bind("find", __class__._DeviceResult, C.POINTER(_Filter))
+        bind("open", __class__._DeviceResult, C.c_ssize_t)
+        bind("get_count", __class__._CountResult, C.POINTER(_Filter))
+        bind("set_max_addr", None, C.c_uint64)
+        bind("destroy", None, p)
+        for name in ("get_serial", "get_device_error"):
+            bind(name, C.c_int, p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t))
+        for name, result in (("get_version", __class__._VersionResult), ("is_connected", __class__._IntResult),
+                            ("get_num_waiting", __class__._SizeResult), ("get_interface_number", __class__._IntResult),
+                            ("get_ep_in", __class__._U8Result), ("get_ep_out", __class__._U8Result)):
+            bind(name, result, p)
+        bind("connect", C.c_int, p, __class__._DisconnectCallback, p)
+        bind("disconnect", C.c_int, p)
+        bind("send_raw", C.c_int, p, C.c_uint8, C.POINTER(C.c_uint8), C.c_size_t,
+            __class__._RawCallback, p, C.c_uint32, C.POINTER(C.c_uint64))
+        for name, (response, args) in __class__._COMMANDS.items():
+            bind("send_" + name, C.c_int, p, *args, __class__._TypedCallback, p,
+                C.c_uint32, C.POINTER(C.c_uint64))
+            bind("send_" + name + "_sync", response, p, *args, C.c_uint32)
 
     def _check(self, status):
         if status:
             message = self._lib.dpp_last_error()
             raise DreamPicoPortError(status, message.decode("utf-8", errors="replace") if message else "")
 
-    def find(self, filter=None):
-        result = self._lib.dpp_find(_native_filter(filter))
+    def find(self, filter:Filter=None) -> Device:
+        result = self._lib.dpp_find(__class__._native_filter(filter))
         self._check(result.status)
         return Device(self, result.value)
 
-    def open(self, fd):
+    def open(self, fd) -> Device:
         bits = C.sizeof(C.c_ssize_t) * 8
         result = self._lib.dpp_open(_integer(fd, -(1 << (bits - 1)), (1 << (bits - 1)) - 1, "fd"))
         self._check(result.status)
         return Device(self, result.value)
 
-    def count(self, filter=None):
-        result = self._lib.dpp_get_count(_native_filter(filter))
+    def count(self, filter:Filter=None) -> int:
+        result = self._lib.dpp_get_count(__class__._native_filter(filter))
         self._check(result.status)
         return result.value
 
     def set_max_addr(self, max_addr):
         self._lib.dpp_set_max_addr(_integer(max_addr, 0, 0xffffffffffffffff, "max_addr"))
+
+_library = None
+_library_lock = threading.Lock()
+
+def _ensure_library():
+    global _library
+    global _library_lock
+    if _library is None: # This check is atomic and doesn't require acquiring the lock
+        with _library_lock:
+            if _library is None: # This check ensures only one thread initializes the library
+                _library = _Library()
+
+def find(filter:Filter=None) -> Device:
+    _ensure_library()
+    return _library.find(filter)
+
+def open(fd) -> Device:
+    _ensure_library()
+    return _library.open(fd)
+
+def count(filter:Filter=None) -> int:
+    _ensure_library()
+    return _library.count(filter)
+
+def set_max_addr(max_addr):
+    _ensure_library()
+    return _library.set_max_addr(max_addr)
 
 
 _completion_executor = ThreadPoolExecutor(thread_name_prefix="dpp-completion")
@@ -332,7 +411,7 @@ def _pop_pending(token):
         return _pending.pop(token)
 
 
-@_TypedCallback
+@_Library._TypedCallback
 def _typed_callback(status, pointer, token):
     device, future, response_type = _pop_pending(token)
     try:
@@ -345,11 +424,11 @@ def _typed_callback(status, pointer, token):
         _completion_executor.submit(future.set_result, result)
 
 
-@_RawCallback
+@_Library._RawCallback
 def _raw_callback(command, pointer, size, token):
     _, future, _ = _pop_pending(token)
     try:
-        result = Response(command, bytes(pointer[:size]))
+        result = Response(command, RawData(bytes(pointer[:size])))
     except Exception as error:
         _completion_executor.submit(future.set_exception, error)
     else:
@@ -384,13 +463,13 @@ threading.Thread(target=_cleanup_devices, name="dpp-cleanup", daemon=True).start
 
 
 class Device:
-    def __init__(self, library, handle):
+    def __init__(self, library:_Library, handle:C.c_void_p):
         self._library = library
         self._handle = handle
         self._lock = threading.RLock()
         self._disconnect_callback = None
 
-    def _device(self):
+    def _device(self) -> C.c_void_p:
         if not self._handle:
             raise RuntimeError("Device is closed")
         return self._handle
@@ -429,45 +508,49 @@ class Device:
             return result.value
 
     @property
-    def serial(self):
+    def serial(self) -> str:
         return self._string("get_serial")
 
     @property
-    def last_device_error(self):
+    def last_device_error(self) -> str:
         return self._string("get_device_error")
 
     @property
-    def version(self):
+    def version(self) -> tuple:
         return tuple(self._value("get_version"))
 
     @property
-    def is_connected(self):
+    def is_connected(self) -> bool:
         return bool(self._value("is_connected"))
 
     @property
-    def num_waiting(self):
+    def num_waiting(self) -> int:
         return self._value("get_num_waiting")
 
     @property
-    def interface_number(self):
+    def interface_number(self) -> int:
         return self._value("get_interface_number")
 
     @property
-    def ep_in(self):
+    def ep_in(self) -> int:
         return self._value("get_ep_in")
 
     @property
-    def ep_out(self):
+    def ep_out(self) -> int:
         return self._value("get_ep_out")
 
-    def connect(self, on_disconnect=None):
+    def connect(self, on_disconnect:Callable[[str], None]|None=None):
+        """
+        Connect to the device, optionally providing a callback for disconnection events.
+        Raises DreamPicoPortError if the connection fails.
+        """
         def disconnected(reason, _):
             if on_disconnect is not None:
                 text = reason.decode("utf-8", errors="replace") if reason else ""
                 _completion_executor.submit(_notify_disconnect, on_disconnect, text)
 
         with self._lock:
-            callback = _DisconnectCallback(disconnected) if on_disconnect else _DisconnectCallback()
+            callback = _Library._DisconnectCallback(disconnected) if on_disconnect else _Library._DisconnectCallback()
             self._library._check(self._library._lib.dpp_connect(self._device(), callback, None))
             self._disconnect_callback = callback
 
@@ -476,7 +559,7 @@ class Device:
             self._library._check(self._library._lib.dpp_disconnect(self._device()))
             self._disconnect_callback = None
 
-    def _sync(self, name, args, timeout_ms):
+    def _sync(self, name, args, timeout_ms) -> Response:
         _integer(timeout_ms, 0, 0xffffffff, "timeout_ms")
         with self._lock:
             response = getattr(self._library._lib, "dpp_send_" + name + "_sync")(
@@ -484,9 +567,9 @@ class Device:
             self._library._check(response.status)
             return _copy_response(response)
 
-    def _async(self, name, args, timeout_ms):
+    def _async(self, name, args, timeout_ms) -> PendingCommand:
         _integer(timeout_ms, 0, 0xffffffff, "timeout_ms")
-        response_type = _COMMANDS[name][0]
+        response_type = _Library._COMMANDS[name][0]
         future = Future()
         future.set_running_or_notify_cancel()
         with self._lock:
@@ -502,7 +585,7 @@ class Device:
                     _pending.pop(token, None)
                 raise
 
-    def send_raw(self, cmd, payload=b"", timeout_ms=1000):
+    def send_raw(self, cmd:int, payload:bytes|bytearray=b"", timeout_ms:int=1000) -> PendingCommand:
         _integer(cmd, 0, 0xff, "cmd")
         _integer(timeout_ms, 0, 0xffffffff, "timeout_ms")
         payload = bytes(payload)
@@ -530,44 +613,46 @@ class Device:
             _integer(value, 0, maximum, "packet element")
         return (element * len(values))(*values), len(values)
 
-    def send_maple(self, packet, emu=False, timeout_ms=1000, asynchronous=False):
+    def send_maple(self, packet:bytes|bytearray, emu:bool=False, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         data, count = self._packet(packet, C.c_uint8)
         return (self._async if asynchronous else self._sync)("maple", (data, count, emu), timeout_ms)
 
-    def send_maple32(self, packet, emu=False, timeout_ms=1000, asynchronous=False):
+    def send_maple32(self, packet:bytes|bytearray, emu:bool=False, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         data, count = self._packet(packet, C.c_uint32)
         return (self._async if asynchronous else self._sync)("maple32", (data, count, emu), timeout_ms)
 
-    def send_player_reset(self, index=-1, timeout_ms=1000, asynchronous=False):
+    def send_player_reset(self, index:int=-1, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         _integer(index, -1, 3, "index")
         return (self._async if asynchronous else self._sync)("player_reset", (index,), timeout_ms)
 
-    def send_change_player_display(self, index, to_index, timeout_ms=1000, asynchronous=False):
+    def send_change_player_display(self, index:int, to_index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         _integer(index, 0, 3, "index")
         _integer(to_index, 0, 3, "to_index")
         return (self._async if asynchronous else self._sync)(
             "change_player_display", (index, to_index), timeout_ms)
 
-    def send_get_dc_summary(self, index, timeout_ms=1000, asynchronous=False):
+    def send_get_dc_summary(self, index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         _integer(index, 0, 3, "index")
         return (self._async if asynchronous else self._sync)("get_dc_summary", (index,), timeout_ms)
 
-    def send_get_interface_version(self, timeout_ms=1000, asynchronous=False):
+    def send_get_interface_version(self, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         return (self._async if asynchronous else self._sync)("get_interface_version", (), timeout_ms)
 
-    def send_get_controller_state(self, index, timeout_ms=1000, asynchronous=False):
+    def send_get_controller_state(self, index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         _integer(index, 0, 3, "index")
         return (self._async if asynchronous else self._sync)("get_controller_state", (index,), timeout_ms)
 
-    def send_refresh_gamepad(self, index, timeout_ms=1000, asynchronous=False):
+    def send_refresh_gamepad(self, index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         _integer(index, 0, 3, "index")
         return (self._async if asynchronous else self._sync)("refresh_gamepad", (index,), timeout_ms)
 
-    def send_get_connected_gamepads(self, timeout_ms=1000, asynchronous=False):
+    def send_get_connected_gamepads(self, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
         return (self._async if asynchronous else self._sync)("get_connected_gamepads", (), timeout_ms)
 
 __all__ = [
     "Button", "Command", "ControllerState", "Device", "DreamPicoPortError",
-    "Filter", "GamepadState", "Hat", "Library", "PendingCommand", "Response",
-    "Status",
+    "Filter", "GamepadState", "GamepadsData", "Hat", "InterfaceVersionData",
+    "Maple32Data", "MapleData", "PendingCommand", "PlayerResetData", "RawData",
+    "Response", "Status", "SummaryData", "SummaryFunction", "SummaryPeripheral",
+    "count", "find", "open", "set_max_addr",
 ]

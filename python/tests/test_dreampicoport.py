@@ -16,15 +16,15 @@ class LibraryLoadingTests(unittest.TestCase):
         with mock.patch.object(dpp.sys, "platform", "win32"), \
              mock.patch.object(dpp.os.path, "isfile", return_value=True), \
              mock.patch.object(dpp.C, "CDLL") as loader, \
-             mock.patch.object(dpp, "_configure"):
-            library = dpp.Library(native)
+             mock.patch.object(dpp._Library, "_configure"):
+            library = dpp._Library(native)
         self.assertEqual(loader.call_args_list, [mock.call(dependency), mock.call(native)])
         self.assertIs(library._libusb, loader.return_value)
 
 
 class DeviceTests(unittest.TestCase):
     def setUp(self):
-        self.library = dpp.Library(os.environ["DPP_TEST_LIBRARY"])
+        self.library = dpp._Library(os.environ["DPP_TEST_LIBRARY"])
         self.device = self.library.find()
         self.addCleanup(self.device.close)
 
@@ -42,39 +42,70 @@ class DeviceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.device.connect()
 
+    def test_module_level_functions(self):
+        with mock.patch.object(dpp, "_library", self.library):
+            self.assertEqual(dpp.count(), 1)
+            with dpp.find() as device:
+                self.assertEqual(device.serial, "fake")
+            with dpp.open(0) as device:
+                self.assertEqual(device.serial, "fake")
+            dpp.set_max_addr(0xffff)
+
+    def test_empty_payloads(self):
+        maple = dpp._Maple()
+        maple.cmd = dpp.Command.SUCCESS
+        self.assertEqual(dpp._copy_response(maple).data, dpp.MapleData(b""))
+        summary = dpp._Summary()
+        summary.cmd = dpp.Command.SUCCESS
+        self.assertEqual(dpp._copy_response(summary).data, dpp.SummaryData(()))
+        self.device.connect()
+        raw = self.device.send_raw(ord("Z")).future.result(timeout=3)
+        self.assertEqual(raw.data, dpp.RawData(b""))
+
     def test_commands_and_copied_responses(self):
         self.device.connect()
         self.assertTrue(self.device.is_connected)
         maple = self.device.send_maple(b"\x01\x02\x03\x04", emu=True)
         words = self.device.send_maple32([0x12345678])
         summary = self.device.send_get_dc_summary(0)
-        self.assertEqual(maple.data, b"\x01\x02\x03\x04")
-        self.assertEqual(words.data, (0x12345678,))
-        self.assertEqual(summary.data, (((0x12345678, 42), (1, 2)), (), ((3, 4),)))
-        self.assertEqual(self.device.send_player_reset().data, 4)
+        expected_summary = dpp.SummaryData((
+            dpp.SummaryPeripheral((dpp.SummaryFunction(0x12345678, 42), dpp.SummaryFunction(1, 2))),
+            dpp.SummaryPeripheral(()),
+            dpp.SummaryPeripheral((dpp.SummaryFunction(3, 4),)),
+        ))
+        self.assertEqual(maple.data, dpp.MapleData(b"\x01\x02\x03\x04"))
+        self.assertEqual(words.data, dpp.Maple32Data((0x12345678,)))
+        self.assertEqual(summary.data, expected_summary)
+        self.assertEqual(self.device.send_player_reset().data, dpp.PlayerResetData(4))
         self.assertEqual(self.device.send_change_player_display(1, 3).cmd, dpp.Command.SUCCESS)
-        self.assertEqual(self.device.send_get_interface_version().data, (3, 5))
+        self.assertEqual(self.device.send_get_interface_version().data, dpp.InterfaceVersionData(3, 5))
         state = self.device.send_get_controller_state(3).data
         self.assertEqual((state.x, state.hat, state.buttons, state.pad), (1, 8, 513, 7))
         self.assertEqual(self.device.send_refresh_gamepad(1).cmd, dpp.Command.SUCCESS)
-        self.assertEqual(self.device.send_get_connected_gamepads().data, (2, 1, 0, 0))
-        self.assertEqual(maple.data, b"\x01\x02\x03\x04")
-        self.assertEqual(self.device.send_maple(b"\xff\0\0\0", timeout_ms=5).cmd, dpp.Command.TIMEOUT)
+        self.assertEqual(self.device.send_get_connected_gamepads().data, dpp.GamepadsData((2, 1, 0, 0)))
+        self.assertEqual(maple.data, dpp.MapleData(b"\x01\x02\x03\x04"))
+        self.assertEqual(summary.data, expected_summary)
+        timeout = self.device.send_maple(b"\xff\0\0\0", timeout_ms=5)
+        self.assertEqual(timeout.cmd, dpp.Command.TIMEOUT)
+        self.assertIsNone(timeout.data)
 
     def test_async_commands_and_disconnect(self):
         disconnected = threading.Event()
         self.device.connect(lambda reason: disconnected.set())
         calls = [
-            (self.device.send_maple(b"\x01\x02\x03\x04", emu=True, asynchronous=True), b"\x01\x02\x03\x04"),
-            (self.device.send_maple32([0x12345678], asynchronous=True), (0x12345678,)),
-            (self.device.send_player_reset(asynchronous=True), 4),
+            (self.device.send_maple(b"\x01\x02\x03\x04", emu=True, asynchronous=True), dpp.MapleData(b"\x01\x02\x03\x04")),
+            (self.device.send_maple32([0x12345678], asynchronous=True), dpp.Maple32Data((0x12345678,))),
+            (self.device.send_player_reset(asynchronous=True), dpp.PlayerResetData(4)),
             (self.device.send_change_player_display(1, 3, asynchronous=True), None),
-            (self.device.send_get_dc_summary(0, asynchronous=True), (((0x12345678, 42), (1, 2)), (), ((3, 4),))),
-            (self.device.send_get_interface_version(asynchronous=True), (3, 5)),
+            (self.device.send_get_dc_summary(0, asynchronous=True), dpp.SummaryData((
+                dpp.SummaryPeripheral((dpp.SummaryFunction(0x12345678, 42), dpp.SummaryFunction(1, 2))),
+                dpp.SummaryPeripheral(()),
+                dpp.SummaryPeripheral((dpp.SummaryFunction(3, 4),))))),
+            (self.device.send_get_interface_version(asynchronous=True), dpp.InterfaceVersionData(3, 5)),
             (self.device.send_get_controller_state(3, asynchronous=True), None),
             (self.device.send_refresh_gamepad(1, asynchronous=True), None),
-            (self.device.send_get_connected_gamepads(asynchronous=True), (2, 1, 0, 0)),
-            (self.device.send_raw(ord("Z"), b"\x09"), b"\x09"),
+            (self.device.send_get_connected_gamepads(asynchronous=True), dpp.GamepadsData((2, 1, 0, 0))),
+            (self.device.send_raw(ord("Z"), b"\x09"), dpp.RawData(b"\x09")),
         ]
         for pending, expected in calls:
             self.assertNotEqual(pending.id, 0)
@@ -86,7 +117,8 @@ class DeviceTests(unittest.TestCase):
             self.device.send_maple(b"\x01", asynchronous=True)
         requests = [self.device.send_get_interface_version(asynchronous=True) for _ in range(50)]
         gc.collect()
-        self.assertTrue(all(request.future.result(timeout=3).data == (3, 5) for request in requests))
+        self.assertTrue(all(request.future.result(timeout=3).data == dpp.InterfaceVersionData(3, 5)
+                            for request in requests))
         pending = self.device.send_maple(b"\xff\0\0\0", timeout_ms=10, asynchronous=True)
         gc.collect()
         self.assertEqual(pending.future.result(timeout=3).cmd, dpp.Command.TIMEOUT)

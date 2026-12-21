@@ -463,9 +463,8 @@ class DppDevice:
     @staticmethod
     def set_max_addr(max_addr):
         _ensure_library()
-        result = _library._lib.dpp_set_max_addr(max_addr)
-        _library._check(result.status)
-        return result.value
+        max_addr = _integer(max_addr, 0, 0xffffffffffffffff, "max_addr")
+        _library._lib.dpp_set_max_addr(max_addr)
 
     def close(self):
         with self._lock:

@@ -15,15 +15,15 @@ internal static class Program
     {
         string nativeLibrary = Environment.GetEnvironmentVariable("DPP_TEST_LIBRARY");
         if (!string.IsNullOrEmpty(nativeLibrary)) {
-            NativeLibrary.SetDllImportResolver(typeof(Device).Assembly, (name, assembly, searchPath) =>
+            NativeLibrary.SetDllImportResolver(typeof(DppDevice).Assembly, (name, assembly, searchPath) =>
                 name == "dream_pico_port_api" ? NativeLibrary.Load(nativeLibrary) : IntPtr.Zero);
         }
         if (args.Length == 1 && args[0] == "--smoke-real") {
-            Console.WriteLine($"Native device count: {Device.Count()}");
+            Console.WriteLine($"Native device count: {DppDevice.Count()}");
             return;
         }
-        Check(Device.Count(new Filter()) == 1, "count");
-        using (var device = Device.Find()) {
+        Check(DppDevice.Count(new Filter()) == 1, "count");
+        using (var device = DppDevice.Find()) {
             Check(device.Serial == "fake", "serial");
             Check(device.Version.SequenceEqual(new byte[] { 1, 2, 3 }), "version");
             Check(device.InterfaceNumber == 2 && device.EpIn == 0x81 && device.EpOut == 1, "endpoints");

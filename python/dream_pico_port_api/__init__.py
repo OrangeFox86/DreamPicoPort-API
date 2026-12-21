@@ -442,7 +442,7 @@ class DppDevice:
     @staticmethod
     def find(filter:Filter=None) -> DppDevice:
         _ensure_library()
-        result = _library._lib.dpp_find(__class__._native_filter(filter))
+        result = _library._lib.dpp_find(_Library._native_filter(filter))
         _library._check(result.status)
         return DppDevice(_library, result.value)
 
@@ -456,7 +456,7 @@ class DppDevice:
     @staticmethod
     def count(filter:Filter=None) -> int:
         _ensure_library()
-        result = _library._lib.dpp_count(__class__._native_filter(filter))
+        result = _library._lib.dpp_count(_Library._native_filter(filter))
         _library._check(result.status)
         return result.value
 

@@ -346,25 +346,6 @@ class _Library:
             message = self._lib.dpp_last_error()
             raise DreamPicoPortError(status, message.decode("utf-8", errors="replace") if message else "")
 
-    def find(self, filter:Filter=None) -> Device:
-        result = self._lib.dpp_find(__class__._native_filter(filter))
-        self._check(result.status)
-        return Device(self, result.value)
-
-    def open(self, fd) -> Device:
-        bits = C.sizeof(C.c_ssize_t) * 8
-        result = self._lib.dpp_open(_integer(fd, -(1 << (bits - 1)), (1 << (bits - 1)) - 1, "fd"))
-        self._check(result.status)
-        return Device(self, result.value)
-
-    def count(self, filter:Filter=None) -> int:
-        result = self._lib.dpp_get_count(__class__._native_filter(filter))
-        self._check(result.status)
-        return result.value
-
-    def set_max_addr(self, max_addr):
-        self._lib.dpp_set_max_addr(_integer(max_addr, 0, 0xffffffffffffffff, "max_addr"))
-
 _library = None
 _library_lock = threading.Lock()
 
@@ -375,22 +356,6 @@ def _ensure_library():
         with _library_lock:
             if _library is None: # This check ensures only one thread initializes the library
                 _library = _Library()
-
-def find(filter:Filter=None) -> Device:
-    _ensure_library()
-    return _library.find(filter)
-
-def open(fd) -> Device:
-    _ensure_library()
-    return _library.open(fd)
-
-def count(filter:Filter=None) -> int:
-    _ensure_library()
-    return _library.count(filter)
-
-def set_max_addr(max_addr):
-    _ensure_library()
-    return _library.set_max_addr(max_addr)
 
 
 _completion_executor = ThreadPoolExecutor(thread_name_prefix="dpp-completion")
@@ -462,7 +427,7 @@ def _cleanup_devices():
 threading.Thread(target=_cleanup_devices, name="dpp-cleanup", daemon=True).start()
 
 
-class Device:
+class DppDevice:
     def __init__(self, library:_Library, handle:C.c_void_p):
         self._library = library
         self._handle = handle
@@ -473,6 +438,34 @@ class Device:
         if not self._handle:
             raise RuntimeError("Device is closed")
         return self._handle
+
+    @staticmethod
+    def find(filter:Filter=None) -> DppDevice:
+        _ensure_library()
+        result = _library._lib.dpp_find(__class__._native_filter(filter))
+        _library._check(result.status)
+        return DppDevice(_library, result.value)
+
+    @staticmethod
+    def open(fd) -> DppDevice:
+        _ensure_library()
+        result = _library._lib.dpp_open(fd)
+        _library._check(result.status)
+        return DppDevice(_library, result.value)
+
+    @staticmethod
+    def count(filter:Filter=None) -> int:
+        _ensure_library()
+        result = _library._lib.dpp_count(__class__._native_filter(filter))
+        _library._check(result.status)
+        return result.value
+
+    @staticmethod
+    def set_max_addr(max_addr):
+        _ensure_library()
+        result = _library._lib.dpp_set_max_addr(max_addr)
+        _library._check(result.status)
+        return result.value
 
     def close(self):
         with self._lock:
@@ -650,7 +643,7 @@ class Device:
         return (self._async if asynchronous else self._sync)("get_connected_gamepads", (), timeout_ms)
 
 __all__ = [
-    "Button", "Command", "ControllerState", "Device", "DreamPicoPortError",
+    "Button", "Command", "ControllerState", "DppDevice", "DreamPicoPortError",
     "Filter", "GamepadState", "GamepadsData", "Hat", "InterfaceVersionData",
     "Maple32Data", "MapleData", "PendingCommand", "PlayerResetData", "RawData",
     "Response", "Status", "SummaryData", "SummaryFunction", "SummaryPeripheral",

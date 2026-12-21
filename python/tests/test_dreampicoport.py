@@ -25,11 +25,12 @@ class LibraryLoadingTests(unittest.TestCase):
 class DeviceTests(unittest.TestCase):
     def setUp(self):
         self.library = dpp._Library(os.environ["DPP_TEST_LIBRARY"])
-        self.device = self.library.find()
+        dpp._library = self.library
+        self.device = dpp.DppDevice.find()
         self.addCleanup(self.device.close)
 
     def test_device_and_errors(self):
-        self.assertEqual(self.library.count(dpp.Filter()), 1)
+        self.assertEqual(dpp.DppDevice.count(dpp.Filter()), 1)
         self.assertEqual(self.device.serial, "fake")
         self.assertEqual(self.device.version, (1, 2, 3))
         self.assertEqual((self.device.interface_number, self.device.ep_in, self.device.ep_out),
@@ -138,7 +139,7 @@ class DeviceTests(unittest.TestCase):
             destroyed.set()
 
         with mock.patch.object(self.library._lib, "dpp_destroy", side_effect=track_destroy) as tracked:
-            device = self.library.find()
+            device = dpp.DppDevice.find()
             del device
             gc.collect()
             self.assertTrue(destroyed.wait(5))
@@ -153,7 +154,7 @@ class DeviceTests(unittest.TestCase):
             destroyed.set()
 
         with mock.patch.object(self.library._lib, "dpp_destroy", side_effect=track_destroy) as tracked:
-            device = self.library.find()
+            device = dpp.DppDevice.find()
             device.connect(lambda reason, device=device: None)
             del device
             gc.collect()
@@ -173,7 +174,7 @@ class DeviceTests(unittest.TestCase):
                     destroyed.set()
 
                 with mock.patch.object(self.library._lib, "dpp_destroy", side_effect=track_destroy):
-                    device = self.library.find()
+                    device = dpp.DppDevice.find()
                     device.connect()
                     if raw:
                         pending = device.send_raw(ord("0"), b"\xff\0\0\0", timeout_ms=100)
@@ -195,7 +196,7 @@ import dream_pico_port_api as dpp
 destroyed = threading.Event()
 library = Mock()
 library._lib.dpp_destroy.side_effect = lambda handle: destroyed.set()
-device = dpp.Device(library, 1)
+device = dpp.DppDevice(library, 1)
 with dpp._completion_executor._shutdown_lock:
     del device
     gc.collect()

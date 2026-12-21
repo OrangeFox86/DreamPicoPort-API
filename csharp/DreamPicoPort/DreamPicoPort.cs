@@ -41,6 +41,30 @@ namespace DreamPicoPort
         internal Response(short command, T data) { Command = command; Data = data; }
     }
 
+    public sealed class MapleData
+    {
+        public byte[] Packet { get; }
+        public MapleData(byte[] packet) { Packet = packet; }
+    }
+
+    public sealed class Maple32Data
+    {
+        public uint[] Packet { get; }
+        public Maple32Data(uint[] packet) { Packet = packet; }
+    }
+
+    public sealed class RawData
+    {
+        public byte[] Payload { get; }
+        public RawData(byte[] payload) { Payload = payload; }
+    }
+
+    public sealed class PlayerResetData
+    {
+        public byte NumReset { get; }
+        public PlayerResetData(byte numReset) { NumReset = numReset; }
+    }
+
     public sealed class PendingCommand<T>
     {
         public ulong Id { get; internal set; }
@@ -61,14 +85,37 @@ namespace DreamPicoPort
         public uint Definition;
     }
 
-    public struct InterfaceVersion
+    public sealed class SummaryPeripheral
     {
-        public byte Major;
-        public byte Minor;
+        public SummaryFunction[] Functions { get; }
+        public SummaryPeripheral(SummaryFunction[] functions) { Functions = functions; }
     }
 
-    public static class Library
+    public sealed class SummaryData
     {
+        public SummaryPeripheral[] Peripherals { get; }
+        public SummaryData(SummaryPeripheral[] peripherals) { Peripherals = peripherals; }
+    }
+
+    public sealed class InterfaceVersionData
+    {
+        public byte Major { get; }
+        public byte Minor { get; }
+        public InterfaceVersionData(byte major, byte minor) { Major = major; Minor = minor; }
+    }
+
+    public sealed class GamepadsData
+    {
+        public byte[] States { get; }
+        public GamepadsData(byte[] states) { States = states; }
+    }
+
+    public sealed class DppDevice : IDisposable
+    {
+        private readonly object gate = new object();
+        private IntPtr handle;
+        private Native.DisconnectCallback disconnectCallback;
+
         private static IntPtr MakeFilter(Filter filter)
         {
             if (filter == null) return IntPtr.Zero;
@@ -95,21 +142,21 @@ namespace DreamPicoPort
             Marshal.FreeHGlobal(pointer);
         }
 
-        public static Device Find(Filter filter = null)
+        public static DppDevice Find(Filter filter = null)
         {
             IntPtr pointer = MakeFilter(filter);
             try {
                 var result = Native.Find(pointer);
                 Native.Check(result.Status);
-                return new Device(result.Value);
+                return new DppDevice(result.Value);
             } finally { FreeFilter(pointer); }
         }
 
-        public static Device Open(IntPtr fileDescriptor)
+        public static DppDevice Open(IntPtr fileDescriptor)
         {
             var result = Native.Open(fileDescriptor);
             Native.Check(result.Status);
-            return new Device(result.Value);
+            return new DppDevice(result.Value);
         }
 
         public static uint Count(Filter filter = null)
@@ -123,18 +170,11 @@ namespace DreamPicoPort
         }
 
         public static void SetMaxAddress(ulong value) { Native.SetMaxAddress(value); }
-    }
 
-    public sealed class Device : IDisposable
-    {
-        private readonly object gate = new object();
-        private IntPtr handle;
-        private Native.DisconnectCallback disconnectCallback;
+        internal DppDevice(IntPtr handle) { this.handle = handle; }
+        private IntPtr Handle => handle != IntPtr.Zero ? handle : throw new ObjectDisposedException(nameof(DppDevice));
 
-        internal Device(IntPtr handle) { this.handle = handle; }
-        private IntPtr Handle => handle != IntPtr.Zero ? handle : throw new ObjectDisposedException(nameof(Device));
-
-        ~Device() { Release(); }
+        ~DppDevice() { Release(); }
 
         public void Dispose()
         {
@@ -204,6 +244,8 @@ namespace DreamPicoPort
             Native.Check(header.Status);
             return new Response<T>(header.Cmd, value);
         }
+        private static bool IsSuccess(Native.Header header) =>
+            header.Status == Status.Ok && header.Cmd == (short)Command.Success;
         private static byte[] Bytes(IntPtr pointer, UIntPtr count)
         {
             int length = checked((int)count.ToUInt64());
@@ -211,59 +253,64 @@ namespace DreamPicoPort
             if (length != 0) Marshal.Copy(pointer, result, 0, length);
             return result;
         }
-        private static Response<byte[]> CopyMaple(Native.Maple r) =>
-            Copy(r.Header, r.Header.Status == Status.Ok && r.Header.Cmd == (short)Command.Success ? Bytes(r.Packet, r.Count) : null);
-        private static Response<uint[]> CopyMaple32(Native.Maple r)
+        private static Response<MapleData> CopyMaple(Native.Maple r) =>
+            Copy(r.Header, IsSuccess(r.Header) ? new MapleData(Bytes(r.Packet, r.Count)) : null);
+        private static Response<Maple32Data> CopyMaple32(Native.Maple r)
         {
             uint[] values = null;
-            if (r.Header.Status == Status.Ok && r.Header.Cmd == (short)Command.Success) {
+            if (IsSuccess(r.Header)) {
                 int length = checked((int)r.Count.ToUInt64());
                 values = new uint[length];
                 for (int i = 0; i < length; i++) values[i] = unchecked((uint)Marshal.ReadInt32(r.Packet, checked(i * 4)));
             }
-            return Copy(r.Header, values);
+            return Copy(r.Header, values == null ? null : new Maple32Data(values));
         }
-        private static Response<byte> CopyReset(Native.Reset r) => Copy(r.Header, r.NumReset);
+        private static Response<PlayerResetData> CopyReset(Native.Reset r) =>
+            Copy(r.Header, IsSuccess(r.Header) ? new PlayerResetData(r.NumReset) : null);
         private static Response<bool> CopyEmpty(Native.Header r) => Copy(r, true);
-        private static Response<InterfaceVersion> CopyInterface(Native.Interface r) =>
-            Copy(r.Header, new InterfaceVersion { Major = r.Major, Minor = r.Minor });
-        private static Response<ControllerState> CopyController(Native.ControllerResponse r) => Copy(r.Header, r.State);
-        private static Response<byte[]> CopyGamepads(Native.Gamepads r) => Copy(r.Header, new[] { r.A, r.B, r.C, r.D });
-        private static Response<SummaryFunction[][]> CopySummary(Native.Summary r)
+        private static Response<InterfaceVersionData> CopyInterface(Native.Interface r) =>
+            Copy(r.Header, IsSuccess(r.Header) ? new InterfaceVersionData(r.Major, r.Minor) : null);
+        private static Response<ControllerState?> CopyController(Native.ControllerResponse r) =>
+            Copy(r.Header, IsSuccess(r.Header) ? r.State : (ControllerState?)null);
+        private static Response<GamepadsData> CopyGamepads(Native.Gamepads r) =>
+            Copy(r.Header, IsSuccess(r.Header) ? new GamepadsData(new[] { r.A, r.B, r.C, r.D }) : null);
+        private static Response<SummaryData> CopySummary(Native.Summary r)
         {
-            SummaryFunction[][] result = null;
-            if (r.Header.Status == Status.Ok && r.Header.Cmd == (short)Command.Success) {
+            SummaryData result = null;
+            if (IsSuccess(r.Header)) {
                 int count = checked((int)r.Count.ToUInt64());
-                result = new SummaryFunction[count][];
+                var peripherals = new SummaryPeripheral[count];
                 int psize = Marshal.SizeOf<Native.Peripheral>();
                 int fsize = Marshal.SizeOf<SummaryFunction>();
                 for (int i = 0; i < count; i++) {
                     var p = Marshal.PtrToStructure<Native.Peripheral>(IntPtr.Add(r.Peripherals, checked(i * psize)));
-                    result[i] = new SummaryFunction[checked((int)p.Count.ToUInt64())];
-                    for (int j = 0; j < result[i].Length; j++)
-                        result[i][j] = Marshal.PtrToStructure<SummaryFunction>(IntPtr.Add(p.Functions, checked(j * fsize)));
+                    var functions = new SummaryFunction[checked((int)p.Count.ToUInt64())];
+                    for (int j = 0; j < functions.Length; j++)
+                        functions[j] = Marshal.PtrToStructure<SummaryFunction>(IntPtr.Add(p.Functions, checked(j * fsize)));
+                    peripherals[i] = new SummaryPeripheral(functions);
                 }
+                result = new SummaryData(peripherals);
             }
             return Copy(r.Header, result);
         }
 
-        public Response<byte[]> SendMaple(byte[] packet, bool emu = false, uint timeoutMs = 1000)
+        public Response<MapleData> SendMaple(byte[] packet, bool emu = false, uint timeoutMs = 1000)
         { lock (gate) return CopyMaple(Native.SendMapleSync(Handle, packet, (UIntPtr)packet.Length, emu ? 1 : 0, timeoutMs)); }
-        public Response<uint[]> SendMaple32(uint[] packet, bool emu = false, uint timeoutMs = 1000)
+        public Response<Maple32Data> SendMaple32(uint[] packet, bool emu = false, uint timeoutMs = 1000)
         { lock (gate) return CopyMaple32(Native.SendMaple32Sync(Handle, packet, (UIntPtr)packet.Length, emu ? 1 : 0, timeoutMs)); }
-        public Response<byte> SendPlayerReset(sbyte index = -1, uint timeoutMs = 1000)
+        public Response<PlayerResetData> SendPlayerReset(sbyte index = -1, uint timeoutMs = 1000)
         { lock (gate) return CopyReset(Native.SendPlayerResetSync(Handle, index, timeoutMs)); }
         public Response<bool> SendChangePlayerDisplay(byte index, byte toIndex, uint timeoutMs = 1000)
         { lock (gate) return CopyEmpty(Native.SendChangePlayerDisplaySync(Handle, index, toIndex, timeoutMs)); }
-        public Response<SummaryFunction[][]> SendGetDcSummary(byte index, uint timeoutMs = 1000)
+        public Response<SummaryData> SendGetDcSummary(byte index, uint timeoutMs = 1000)
         { lock (gate) return CopySummary(Native.SendGetDcSummarySync(Handle, index, timeoutMs)); }
-        public Response<InterfaceVersion> SendGetInterfaceVersion(uint timeoutMs = 1000)
+        public Response<InterfaceVersionData> SendGetInterfaceVersion(uint timeoutMs = 1000)
         { lock (gate) return CopyInterface(Native.SendGetInterfaceVersionSync(Handle, timeoutMs)); }
-        public Response<ControllerState> SendGetControllerState(byte index, uint timeoutMs = 1000)
+        public Response<ControllerState?> SendGetControllerState(byte index, uint timeoutMs = 1000)
         { lock (gate) return CopyController(Native.SendGetControllerStateSync(Handle, index, timeoutMs)); }
         public Response<bool> SendRefreshGamepad(byte index, uint timeoutMs = 1000)
         { lock (gate) return CopyEmpty(Native.SendRefreshGamepadSync(Handle, index, timeoutMs)); }
-        public Response<byte[]> SendGetConnectedGamepads(uint timeoutMs = 1000)
+        public Response<GamepadsData> SendGetConnectedGamepads(uint timeoutMs = 1000)
         { lock (gate) return CopyGamepads(Native.SendGetConnectedGamepadsSync(Handle, timeoutMs)); }
 
         private interface IPending { void Complete(Status status, IntPtr response); }
@@ -272,8 +319,8 @@ namespace DreamPicoPort
             internal readonly TaskCompletionSource<Response<T>> Source =
                 new TaskCompletionSource<Response<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
             private readonly Func<TNative, Response<T>> copy;
-            private readonly Device owner;
-            internal Pending(Device owner, Func<TNative, Response<T>> copy) { this.owner = owner; this.copy = copy; }
+            private readonly DppDevice owner;
+            internal Pending(DppDevice owner, Func<TNative, Response<T>> copy) { this.owner = owner; this.copy = copy; }
             public void Complete(Status status, IntPtr response)
             {
                 try {
@@ -303,51 +350,51 @@ namespace DreamPicoPort
             }
         }
 
-        public PendingCommand<byte[]> SendMapleAsync(byte[] packet, bool emu = false, uint timeoutMs = 1000) =>
-            SendAsync<Native.Maple, byte[]>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<MapleData> SendMapleAsync(byte[] packet, bool emu = false, uint timeoutMs = 1000) =>
+            SendAsync<Native.Maple, MapleData>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendMaple(d, packet, (UIntPtr)packet.Length, emu ? 1 : 0, cb, u, timeoutMs, out id), CopyMaple);
-        public PendingCommand<uint[]> SendMaple32Async(uint[] packet, bool emu = false, uint timeoutMs = 1000) =>
-            SendAsync<Native.Maple, uint[]>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<Maple32Data> SendMaple32Async(uint[] packet, bool emu = false, uint timeoutMs = 1000) =>
+            SendAsync<Native.Maple, Maple32Data>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendMaple32(d, packet, (UIntPtr)packet.Length, emu ? 1 : 0, cb, u, timeoutMs, out id), CopyMaple32);
-        public PendingCommand<byte> SendPlayerResetAsync(sbyte index = -1, uint timeoutMs = 1000) =>
-            SendAsync<Native.Reset, byte>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<PlayerResetData> SendPlayerResetAsync(sbyte index = -1, uint timeoutMs = 1000) =>
+            SendAsync<Native.Reset, PlayerResetData>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendPlayerReset(d, index, cb, u, timeoutMs, out id), CopyReset);
         public PendingCommand<bool> SendChangePlayerDisplayAsync(byte index, byte toIndex, uint timeoutMs = 1000) =>
             SendAsync<Native.Header, bool>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendChangePlayerDisplay(d, index, toIndex, cb, u, timeoutMs, out id), CopyEmpty);
-        public PendingCommand<SummaryFunction[][]> SendGetDcSummaryAsync(byte index, uint timeoutMs = 1000) =>
-            SendAsync<Native.Summary, SummaryFunction[][]>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<SummaryData> SendGetDcSummaryAsync(byte index, uint timeoutMs = 1000) =>
+            SendAsync<Native.Summary, SummaryData>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendGetDcSummary(d, index, cb, u, timeoutMs, out id), CopySummary);
-        public PendingCommand<InterfaceVersion> SendGetInterfaceVersionAsync(uint timeoutMs = 1000) =>
-            SendAsync<Native.Interface, InterfaceVersion>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<InterfaceVersionData> SendGetInterfaceVersionAsync(uint timeoutMs = 1000) =>
+            SendAsync<Native.Interface, InterfaceVersionData>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendGetInterfaceVersion(d, cb, u, timeoutMs, out id), CopyInterface);
-        public PendingCommand<ControllerState> SendGetControllerStateAsync(byte index, uint timeoutMs = 1000) =>
-            SendAsync<Native.ControllerResponse, ControllerState>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<ControllerState?> SendGetControllerStateAsync(byte index, uint timeoutMs = 1000) =>
+            SendAsync<Native.ControllerResponse, ControllerState?>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendGetControllerState(d, index, cb, u, timeoutMs, out id), CopyController);
         public PendingCommand<bool> SendRefreshGamepadAsync(byte index, uint timeoutMs = 1000) =>
             SendAsync<Native.Header, bool>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendRefreshGamepad(d, index, cb, u, timeoutMs, out id), CopyEmpty);
-        public PendingCommand<byte[]> SendGetConnectedGamepadsAsync(uint timeoutMs = 1000) =>
-            SendAsync<Native.Gamepads, byte[]>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
+        public PendingCommand<GamepadsData> SendGetConnectedGamepadsAsync(uint timeoutMs = 1000) =>
+            SendAsync<Native.Gamepads, GamepadsData>((IntPtr d, Native.TypedCallback cb, IntPtr u, out ulong id) =>
                 Native.SendGetConnectedGamepads(d, cb, u, timeoutMs, out id), CopyGamepads);
 
         private sealed class RawPending
         {
-            internal readonly Device Owner;
-            internal readonly TaskCompletionSource<Response<byte[]>> Source =
-                new TaskCompletionSource<Response<byte[]>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            internal RawPending(Device owner) { Owner = owner; }
+            internal readonly DppDevice Owner;
+            internal readonly TaskCompletionSource<Response<RawData>> Source =
+                new TaskCompletionSource<Response<RawData>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal RawPending(DppDevice owner) { Owner = owner; }
         }
         private static readonly Native.RawCallback rawCallback = (command, payload, size, user) => {
             var root = GCHandle.FromIntPtr(user);
             try {
                 var pending = (RawPending)root.Target;
-                try { pending.Source.TrySetResult(new Response<byte[]>(command, Bytes(payload, size))); }
+                try { pending.Source.TrySetResult(new Response<RawData>(command, new RawData(Bytes(payload, size)))); }
                 catch (Exception e) { pending.Source.TrySetException(e); }
                 finally { GC.KeepAlive(pending.Owner); }
             } finally { root.Free(); }
         };
-        public PendingCommand<byte[]> SendRaw(byte command, byte[] payload, uint timeoutMs = 1000)
+        public PendingCommand<RawData> SendRaw(byte command, byte[] payload, uint timeoutMs = 1000)
         {
             if (payload == null) throw new ArgumentNullException(nameof(payload));
             lock (gate) {
@@ -358,7 +405,7 @@ namespace DreamPicoPort
                 try { status = Native.SendRaw(Handle, command, payload, (UIntPtr)payload.Length, rawCallback, GCHandle.ToIntPtr(root), timeoutMs, out id); }
                 catch { root.Free(); throw; }
                 if (status != Status.Ok) { root.Free(); Native.Check(status); }
-                return new PendingCommand<byte[]> { Id = id, Response = pending.Source.Task };
+                return new PendingCommand<RawData> { Id = id, Response = pending.Source.Task };
             }
         }
     }

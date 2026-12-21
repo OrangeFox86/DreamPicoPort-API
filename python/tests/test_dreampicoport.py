@@ -45,10 +45,10 @@ class DeviceTests(unittest.TestCase):
 
     def test_module_level_functions(self):
         with mock.patch.object(dpp, "_library", self.library):
-            self.assertEqual(dpp.count(), 1)
-            with dpp.find() as device:
+            self.assertEqual(dpp.DppDevice.count(), 1)
+            with dpp.DppDevice.find() as device:
                 self.assertEqual(device.serial, "fake")
-            with dpp.open(0) as device:
+            with dpp.DppDevice.open(0) as device:
                 self.assertEqual(device.serial, "fake")
             dpp.set_max_addr(0xffff)
 

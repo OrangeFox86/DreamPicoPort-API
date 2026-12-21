@@ -63,7 +63,7 @@ import dream_pico_port_api
 def no_system_library(*args):
     raise AssertionError("wheel attempted to use a system library")
 ctypes.util.find_library = no_system_library
-assert isinstance(dream_pico_port_api.count(), int)
+assert isinstance(dream_pico_port_api.DppDevice.count(), int)
 assert Path(dream_pico_port_api._library._lib._name).resolve() == Path(dream_pico_port_api.__file__).parent / sys.argv[2]
 if sys.platform == "win32":
     import ctypes

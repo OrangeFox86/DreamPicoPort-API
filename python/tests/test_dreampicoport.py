@@ -50,7 +50,7 @@ class DeviceTests(unittest.TestCase):
                 self.assertEqual(device.serial, "fake")
             with dpp.DppDevice.open(0) as device:
                 self.assertEqual(device.serial, "fake")
-            dpp.set_max_addr(0xffff)
+            dpp.DppDevice.set_max_addr(0xffff)
 
     def test_empty_payloads(self):
         maple = dpp._Maple()

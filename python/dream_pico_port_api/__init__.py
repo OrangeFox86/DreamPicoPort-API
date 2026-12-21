@@ -456,7 +456,7 @@ class DppDevice:
     @staticmethod
     def count(filter:Filter=None) -> int:
         _ensure_library()
-        result = _library._lib.dpp_count(_Library._native_filter(filter))
+        result = _library._lib.dpp_get_count(_Library._native_filter(filter))
         _library._check(result.status)
         return result.value
 

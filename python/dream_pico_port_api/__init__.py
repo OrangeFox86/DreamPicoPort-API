@@ -147,15 +147,22 @@ class InterfaceVersionData:
 
 @dataclass(frozen=True)
 class GamepadsData:
-    states: Tuple[int, ...]
+    states: Tuple[GamepadState, ...]
 
 
 @dataclass(frozen=True)
 class Response:
     cmd: int
-    data: Optional[Union[MapleData, Maple32Data, RawData, PlayerResetData,
-                         SummaryData, InterfaceVersionData, ControllerState,
-                         GamepadsData]] = None
+    data: Optional[Union[
+        MapleData,
+        Maple32Data,
+        RawData,
+        PlayerResetData,
+        SummaryData,
+        InterfaceVersionData,
+        ControllerState,
+        GamepadsData
+    ]] = None
 
 
 @dataclass(frozen=True)
@@ -165,28 +172,54 @@ class PendingCommand:
 
 
 class _Filter(C.Structure):
-    _fields_ = [("serial", C.c_char_p), ("idx", C.c_uint32),
-                ("id_vendor", C.c_uint16), ("id_product", C.c_uint16),
-                ("min_bcd_device", C.c_uint16), ("max_bcd_device", C.c_uint16)]
+    _fields_ = [
+        ("serial", C.c_char_p),
+        ("idx", C.c_uint32),
+        ("id_vendor", C.c_uint16),
+        ("id_product", C.c_uint16),
+        ("min_bcd_device", C.c_uint16),
+        ("max_bcd_device", C.c_uint16)
+    ]
 
 
 class _Controller(C.Structure):
-    _fields_ = [(name, C.c_int8) for name in ("x", "y", "z", "rz", "rx", "ry")] + [
-        ("hat", C.c_uint8), ("buttons", C.c_uint32), ("pad", C.c_uint8)]
+    _fields_ = [
+        ("x", C.c_int8),
+        ("y", C.c_int8),
+        ("z", C.c_int8),
+        ("rz", C.c_int8),
+        ("rx", C.c_int8),
+        ("ry", C.c_int8),
+        ("hat", C.c_uint8),
+        ("buttons", C.c_uint32),
+        ("pad", C.c_uint8)
+    ]
 
 
 class _Maple(C.Structure):
-    _fields_ = [("status", C.c_int), ("cmd", C.c_int16),
-                ("packet", C.POINTER(C.c_uint8)), ("count", C.c_size_t)]
+    _fields_ = [
+        ("status", C.c_int),
+        ("cmd", C.c_int16),
+        ("packet", C.POINTER(C.c_uint8)),
+        ("count", C.c_size_t)
+    ]
 
 
 class _Maple32(C.Structure):
-    _fields_ = [("status", C.c_int), ("cmd", C.c_int16),
-                ("packet", C.POINTER(C.c_uint32)), ("count", C.c_size_t)]
+    _fields_ = [
+        ("status", C.c_int),
+        ("cmd", C.c_int16),
+        ("packet", C.POINTER(C.c_uint32)),
+        ("count", C.c_size_t)
+    ]
 
 
 class _Reset(C.Structure):
-    _fields_ = [("status", C.c_int), ("cmd", C.c_int16), ("num_reset", C.c_uint8)]
+    _fields_ = [
+        ("status", C.c_int),
+        ("cmd", C.c_int16),
+        ("num_reset", C.c_uint8)
+    ]
 
 
 class _Empty(C.Structure):
@@ -216,7 +249,11 @@ class _ControllerResponse(C.Structure):
 
 
 class _Gamepads(C.Structure):
-    _fields_ = [("status", C.c_int), ("cmd", C.c_int16), ("states", C.c_uint8 * 4)]
+    _fields_ = [
+        ("status", C.c_int),
+        ("cmd", C.c_int16),
+        ("states", C.c_uint8 * 4)
+    ]
 
 
 def _integer(value, minimum, maximum, name):
@@ -235,8 +272,10 @@ def _copy_response(response) -> Response:
         data = Maple32Data(tuple(response.packet[:response.count]))
     elif isinstance(response, _Summary):
         data = SummaryData(tuple(
-            SummaryPeripheral(tuple(SummaryFunction(p.functions[j].code, p.functions[j].definition)
-                                    for j in range(p.count)))
+            SummaryPeripheral(tuple(
+                SummaryFunction(p.functions[j].code, p.functions[j].definition)
+                    for j in range(p.count)
+            ))
             for p in response.peripherals[:response.count]
         ))
     elif isinstance(response, _Reset):
@@ -245,9 +284,19 @@ def _copy_response(response) -> Response:
         data = InterfaceVersionData(response.major, response.minor)
     elif isinstance(response, _ControllerResponse):
         s = response.state
-        data = ControllerState(s.x, s.y, s.z, s.rz, s.rx, s.ry, s.hat, s.buttons, s.pad)
+        data = ControllerState(
+            s.x,
+            s.y,
+            s.z,
+            s.rz,
+            s.rx,
+            s.ry,
+            s.hat,
+            s.buttons,
+            s.pad
+        )
     elif isinstance(response, _Gamepads):
-        data = GamepadsData(tuple(response.states))
+        data = GamepadsData(tuple(GamepadState(state) for state in response.states))
     else:
         data = None
     return Response(cmd, data)
@@ -255,7 +304,11 @@ def _copy_response(response) -> Response:
 
 class _Library:
     def _result_type(name, value_type):
-        return type(name, (C.Structure,), {"_fields_": [("status", C.c_int), ("value", value_type)]})
+        return type(
+            name,
+            (C.Structure,),
+            {"_fields_": [("status", C.c_int), ("value", value_type)]}
+        )
 
     @staticmethod
     def _native_filter(value):
@@ -428,6 +481,7 @@ threading.Thread(target=_cleanup_devices, name="dpp-cleanup", daemon=True).start
 
 
 class DppDevice:
+    """The public entrypoint for interacting with DreamPicoPort devices."""
     def __init__(self, library:_Library, handle:C.c_void_p):
         self._library = library
         self._handle = handle
@@ -440,7 +494,9 @@ class DppDevice:
         return self._handle
 
     @staticmethod
-    def find(filter:Filter=None) -> DppDevice:
+    def find(filter:Filter=Filter()) -> DppDevice:
+        """Find the first DreamPicoPort device matching the given filter.
+        Raises DreamPicoPortError if no matching device is found."""
         _ensure_library()
         result = _library._lib.dpp_find(_Library._native_filter(filter))
         _library._check(result.status)
@@ -448,6 +504,8 @@ class DppDevice:
 
     @staticmethod
     def open(fd) -> DppDevice:
+        """Open a DreamPicoPort device by file descriptor.
+        Raises DreamPicoPortError if the device cannot be opened."""
         _ensure_library()
         result = _library._lib.dpp_open(fd)
         _library._check(result.status)
@@ -455,6 +513,8 @@ class DppDevice:
 
     @staticmethod
     def count(filter:Filter=None) -> int:
+        """Get the count of DreamPicoPort devices matching the given filter.
+        Raises DreamPicoPortError if the count cannot be retrieved."""
         _ensure_library()
         result = _library._lib.dpp_get_count(_Library._native_filter(filter))
         _library._check(result.status)
@@ -462,11 +522,13 @@ class DppDevice:
 
     @staticmethod
     def set_max_addr(max_addr):
+        """Sets the maximum return address value used to tag each command"""
         _ensure_library()
         max_addr = _integer(max_addr, 0, 0xffffffffffffffff, "max_addr")
         _library._lib.dpp_set_max_addr(max_addr)
 
     def close(self):
+        """Closes and invalidates this DppDevice. This must not be called within callback context."""
         with self._lock:
             if self._handle:
                 self._library._lib.dpp_destroy(self._handle)
@@ -474,8 +536,12 @@ class DppDevice:
                 self._disconnect_callback = None
 
     def __del__(self):
+        # Note: __del__ will not be called again for the same object after resurrection.
+        # Closing the handle within a callback would be invalid, so we defer it to a cleanup thread.
+        # Disconnect is safe within callback context, so we do it immediately.
         if getattr(self, "_handle", None):
-            _cleanup_queue.put(self)
+            self.disconnect()
+            _cleanup_queue.put(self) # object resurrection here
 
     def __enter__(self):
         self._device()
@@ -501,34 +567,42 @@ class DppDevice:
 
     @property
     def serial(self) -> str:
+        """Returns the serial number of the device."""
         return self._string("get_serial")
 
     @property
     def last_device_error(self) -> str:
+        """Returns the last device error description as a string."""
         return self._string("get_device_error")
 
     @property
     def version(self) -> tuple:
+        """Returns the version of the device as a 3-point (major, minor, patch) tuple."""
         return tuple(self._value("get_version"))
 
     @property
     def is_connected(self) -> bool:
+        """Returns True if the device is currently connected, False otherwise."""
         return bool(self._value("is_connected"))
 
     @property
     def num_waiting(self) -> int:
+        """Returns the number of waiting responses"""
         return self._value("get_num_waiting")
 
     @property
     def interface_number(self) -> int:
+        """Returns the USB interface number of the device."""
         return self._value("get_interface_number")
 
     @property
     def ep_in(self) -> int:
+        """Returns the USB endpoint number for incoming data."""
         return self._value("get_ep_in")
 
     @property
     def ep_out(self) -> int:
+        """Returns the USB endpoint number for outgoing data."""
         return self._value("get_ep_out")
 
     def connect(self, on_disconnect:Callable[[str], None]|None=None):
@@ -547,6 +621,8 @@ class DppDevice:
             self._disconnect_callback = callback
 
     def disconnect(self):
+        """Disconnects from the device.
+        Raises DreamPicoPortError if disconnection fails."""
         with self._lock:
             self._library._check(self._library._lib.dpp_disconnect(self._device()))
             self._disconnect_callback = None
@@ -606,45 +682,161 @@ class DppDevice:
         return (element * len(values))(*values), len(values)
 
     def send_maple(self, packet:bytes|bytearray, emu:bool=False, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a Maple packet to the device.
+
+        Args:
+            packet: The packet data as bytes or bytearray (first byte is command).
+            emu: True if this packet was sent by an emulator or False for general purpose.
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         data, count = self._packet(packet, C.c_uint8)
         return (self._async if asynchronous else self._sync)("maple", (data, count, emu), timeout_ms)
 
-    def send_maple32(self, packet:bytes|bytearray, emu:bool=False, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+    def send_maple32(self, packet:list[int], emu:bool=False, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a Maple32 packet to the device.
+
+        Args:
+            packet: The packet data as a list of U32 integers (MSB of first element is command).
+            emu: True if this packet was sent by an emulator or False for general purpose.
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         data, count = self._packet(packet, C.c_uint32)
         return (self._async if asynchronous else self._sync)("maple32", (data, count, emu), timeout_ms)
 
     def send_player_reset(self, index:int=-1, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a player reset command to display the hardware player character (A-D) on the screen.
+
+        Args:
+            index: The player index to reset (-1 for all players).
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         _integer(index, -1, 3, "index")
         return (self._async if asynchronous else self._sync)("player_reset", (index,), timeout_ms)
 
     def send_change_player_display(self, index:int, to_index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a command to change the displayed player character (A-D) on the screen.
+
+        Args:
+            index: The current player index.
+            to_index: The new player index to display.
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         _integer(index, 0, 3, "index")
         _integer(to_index, 0, 3, "to_index")
         return (self._async if asynchronous else self._sync)(
             "change_player_display", (index, to_index), timeout_ms)
 
     def send_get_dc_summary(self, index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a command to get the DC summary for a specific player.
+
+        Args:
+            index: The player index.
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         _integer(index, 0, 3, "index")
         return (self._async if asynchronous else self._sync)("get_dc_summary", (index,), timeout_ms)
 
     def send_get_interface_version(self, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a command to get the API version.
+
+        Args:
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         return (self._async if asynchronous else self._sync)("get_interface_version", (), timeout_ms)
 
     def send_get_controller_state(self, index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a command to get the button state of a specific controller.
+
+        Args:
+            index: The controller index.
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         _integer(index, 0, 3, "index")
         return (self._async if asynchronous else self._sync)("get_controller_state", (index,), timeout_ms)
 
     def send_refresh_gamepad(self, index:int, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a command to refresh the state of a specific gamepad to the USB interrupt for the gamepad device.
+        This helps correct some issues with the gamepad state not being properly updated on the host system.
+
+        Args:
+            index: The gamepad index.
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         _integer(index, 0, 3, "index")
         return (self._async if asynchronous else self._sync)("refresh_gamepad", (index,), timeout_ms)
 
     def send_get_connected_gamepads(self, timeout_ms:int=1000, asynchronous:bool=False) -> PendingCommand|Response:
+        """Sends a command to get the list of connected gamepads.
+
+        Args:
+            timeout_ms: Response timeout in milliseconds.
+            asynchronous: Whether to send asynchronously.
+
+        Returns:
+            PendingCommand or Response depending on asynchronous flag.
+        """
         return (self._async if asynchronous else self._sync)("get_connected_gamepads", (), timeout_ms)
 
+find = DppDevice.find
+open = DppDevice.open
+count = DppDevice.count
+set_max_addr = DppDevice.set_max_addr
+
 __all__ = [
-    "Button", "Command", "ControllerState", "DppDevice", "DreamPicoPortError",
-    "Filter", "GamepadState", "GamepadsData", "Hat", "InterfaceVersionData",
-    "Maple32Data", "MapleData", "PendingCommand", "PlayerResetData", "RawData",
-    "Response", "Status", "SummaryData", "SummaryFunction", "SummaryPeripheral",
-    "count", "find", "open", "set_max_addr",
+    "Button",
+    "Command",
+    "ControllerState",
+    "DppDevice",
+    "DreamPicoPortError",
+    "Filter",
+    "GamepadState",
+    "GamepadsData",
+    "Hat",
+    "InterfaceVersionData",
+    "Maple32Data",
+    "MapleData",
+    "PendingCommand",
+    "PlayerResetData",
+    "RawData",
+    "Response",
+    "Status",
+    "SummaryData",
+    "SummaryFunction",
+    "SummaryPeripheral",
+    "count",
+    "find",
+    "open",
+    "set_max_addr",
 ]

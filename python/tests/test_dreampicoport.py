@@ -83,7 +83,14 @@ class DeviceTests(unittest.TestCase):
         state = self.device.send_get_controller_state(3).data
         self.assertEqual((state.x, state.hat, state.buttons, state.pad), (1, 8, 513, 7))
         self.assertEqual(self.device.send_refresh_gamepad(1).cmd, dpp.Command.SUCCESS)
-        self.assertEqual(self.device.send_get_connected_gamepads().data, dpp.GamepadsData((2, 1, 0, 0)))
+        gamepads = self.device.send_get_connected_gamepads().data
+        self.assertEqual(gamepads, dpp.GamepadsData((
+            dpp.GamepadState.CONNECTED,
+            dpp.GamepadState.NOT_CONNECTED,
+            dpp.GamepadState.UNAVAILABLE,
+            dpp.GamepadState.UNAVAILABLE,
+        )))
+        self.assertIs(type(gamepads.states[0]), dpp.GamepadState)
         self.assertEqual(maple.data, dpp.MapleData(b"\x01\x02\x03\x04"))
         self.assertEqual(summary.data, expected_summary)
         timeout = self.device.send_maple(b"\xff\0\0\0", timeout_ms=5)
@@ -105,7 +112,12 @@ class DeviceTests(unittest.TestCase):
             (self.device.send_get_interface_version(asynchronous=True), dpp.InterfaceVersionData(3, 5)),
             (self.device.send_get_controller_state(3, asynchronous=True), None),
             (self.device.send_refresh_gamepad(1, asynchronous=True), None),
-            (self.device.send_get_connected_gamepads(asynchronous=True), dpp.GamepadsData((2, 1, 0, 0))),
+            (self.device.send_get_connected_gamepads(asynchronous=True), dpp.GamepadsData((
+                dpp.GamepadState.CONNECTED,
+                dpp.GamepadState.NOT_CONNECTED,
+                dpp.GamepadState.UNAVAILABLE,
+                dpp.GamepadState.UNAVAILABLE,
+            ))),
             (self.device.send_raw(ord("Z"), b"\x09"), dpp.RawData(b"\x09")),
         ]
         for pending, expected in calls:

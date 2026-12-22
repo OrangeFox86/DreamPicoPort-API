@@ -10,4 +10,5 @@ deactivate_conan*
 csharp/**/bin/
 csharp/**/obj/
 python/**/__pycache__/
+rust/target/
 *.egg-info/

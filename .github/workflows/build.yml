@@ -49,6 +49,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -66,6 +67,8 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
       - name: Build native library and tests
         run: cmake --build build/ci --config Release --parallel
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Add Windows DLL directories
         if: runner.os == 'Windows'
         run: |
@@ -73,12 +76,15 @@ jobs:
       - name: Verify and run native and wrapper tests
         run: |
           ctest --test-dir build/ci -C Release --show-only=json-v1 > build/ci/tests.json
-          python -c "import json; d=json.load(open('build/ci/tests.json')); actual={t['name'] for t in d['tests']}; required={'dream_pico_port_c_test','dream_pico_port_c_link_test','dream_pico_port_python_test','dream_pico_port_csharp_test'}; missing=required-actual; assert not missing, f'Missing tests: {missing}'"
+          python -c "import json; d=json.load(open('build/ci/tests.json')); actual={t['name'] for t in d['tests']}; required={'dream_pico_port_c_test','dream_pico_port_c_link_test','dream_pico_port_python_test','dream_pico_port_csharp_test','dream_pico_port_rust_test'}; missing=required-actual; assert not missing, f'Missing tests: {missing}'"
           ctest --test-dir build/ci -C Release --output-on-failure --no-tests=error
       - name: Stage native and C# libraries
         run: |
           cmake --install build/ci --config Release --prefix "$GITHUB_WORKSPACE/build/artifacts/native"
-          dotnet build csharp/DreamPicoPort/DreamPicoPort.csproj --configuration Release --output build/artifacts/dotnet
+          dotnet build csharp/DreamPicoPort/DreamPicoPortApi.csproj --configuration Release --output build/artifacts/dotnet
+          cargo package --manifest-path rust/Cargo.toml --locked
+          mkdir -p build/artifacts/rust
+          cp rust/target/package/*.crate build/artifacts/rust/
           cp LICENSE build/artifacts/
           cp ext/libusb-cmake/libusb/COPYING build/artifacts/LICENSE.libusb
           cp ext/libusb-cmake/libusb/AUTHORS build/artifacts/AUTHORS.libusb
@@ -133,6 +139,40 @@ jobs:
           name: dreampicoport-${{ matrix.name }}
           path: build/artifacts/
           if-no-files-found: error
+
+  release-assets:
+    name: Publish platform bundles to GitHub Release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dreampicoport-*
+          path: artifacts
+      - name: Bundle platform artifacts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          count=0
+          for artifact in artifacts/dreampicoport-*; do
+            if [[ ! -d "$artifact" ]]; then
+              continue
+            fi
+            name="${artifact##*/}"
+            tar -czf "release-assets/${name}.tar.gz" -C "$artifact" .
+            count=$((count + 1))
+          done
+          if [[ "$count" -ne 5 ]]; then
+            echo "Expected 5 platform artifacts, found $count" >&2
+            exit 1
+          fi
+      - name: Upload bundles to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" release-assets/*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
 
   publish:
     name: Publish wheels to PyPI

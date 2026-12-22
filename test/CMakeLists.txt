@@ -95,6 +95,17 @@ if (DREAMPICOPORT_WITH_LIBUSB)
                 ${DREAMPICOPORT_DOTNET} run --configuration Release
                     --project "${PROJECT_SOURCE_DIR}/csharp/DreamPicoPort.Tests/DreamPicoPort.Tests.csproj")
     endif()
+
+    find_program(DREAMPICOPORT_CARGO cargo)
+    if(DREAMPICOPORT_CARGO AND EXISTS "${PROJECT_SOURCE_DIR}/rust/Cargo.toml")
+        add_test(NAME dream_pico_port_rust_test
+            COMMAND ${CMAKE_COMMAND} -E env
+                "DPP_TEST_LIBRARY=$<TARGET_FILE:dream_pico_port_fake>"
+                ${DREAMPICOPORT_CARGO} test
+                    --manifest-path "${PROJECT_SOURCE_DIR}/rust/Cargo.toml"
+                    --locked)
+        set_tests_properties(dream_pico_port_rust_test PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    endif()
 endif()
 
 add_executable(dream_pico_port_c_link_test test_c_link.c)

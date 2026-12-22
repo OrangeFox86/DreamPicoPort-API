@@ -551,10 +551,8 @@ class DppDevice:
 
     def __del__(self):
         # Note: __del__ will not be called again for the same object after resurrection.
-        # Closing the handle within a callback would be invalid, so we defer it to a cleanup thread.
-        # Disconnect is safe within callback context, so we do it immediately.
+        # Native device cleanup must happen off callback threads.
         if getattr(self, "_handle", None):
-            self.disconnect()
             _cleanup_queue.put(self) # object resurrection here
 
     def __enter__(self):

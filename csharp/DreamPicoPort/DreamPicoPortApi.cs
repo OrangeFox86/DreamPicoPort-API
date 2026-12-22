@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace DreamPicoPort
+namespace DreamPicoPortApi
 {
     public enum Status { Ok, InvalidArgument, DeviceError, OutOfMemory, Exception }
     public enum Command : short { Success = 0x0a, Attention = 0x0b, Failure = 0x0f, Invalid = 0xfe, SendFailure = -1, Timeout = -2, Disconnect = -3 }

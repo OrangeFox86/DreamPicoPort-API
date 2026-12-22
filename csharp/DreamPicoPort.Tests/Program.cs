@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using DreamPicoPort;
+using DreamPicoPortApi;
 
 internal static class Program
 {

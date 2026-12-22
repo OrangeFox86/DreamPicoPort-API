@@ -4,6 +4,6 @@
     <TargetFramework>net8.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../DreamPicoPort/DreamPicoPort.csproj" />
+    <ProjectReference Include="../DreamPicoPort/DreamPicoPortApi.csproj" />
   </ItemGroup>
 </Project>

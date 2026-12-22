@@ -145,6 +145,7 @@ int main(void)
     dpp_player_reset_response reset;
     dpp_change_player_display_response display;
     dpp_refresh_gamepad_response refresh;
+    dpp_raw_response raw;
     dpp_count_result count;
     dpp_device_result found;
     uint64_t id;
@@ -216,6 +217,18 @@ int main(void)
         version = dpp_send_get_interface_version_sync(device, 1000);
         assert(version.status == DPP_OK);
         assert(called);
+        raw = dpp_send_raw_sync(device, 'Z', NULL, 0, 1000);
+        assert(raw.status == DPP_OK && raw.cmd == DPP_CMD_SUCCESS && raw.size == 0);
+        raw = dpp_send_raw_sync(device, 'Z', &value, 1, 1000);
+        assert(raw.status == DPP_OK && raw.cmd == DPP_CMD_SUCCESS);
+        assert(raw.size == 1 && raw.payload[0] == value);
+        value = 0xff;
+        raw = dpp_send_raw_sync(device, '0', &value, 1, 5);
+        assert(raw.status == DPP_OK && raw.cmd == DPP_CMD_TIMEOUT);
+        assert(raw.payload == NULL && raw.size == 0);
+        raw = dpp_send_raw_sync(device, 'Z', NULL, 1, 1000);
+        assert(raw.status == DPP_INVALID_ARGUMENT && raw.cmd == DPP_CMD_SEND_FAILURE);
+        assert(raw.payload == NULL && raw.size == 0);
     }
     {
         uint8_t bytes[] = {0xff, 0, 0, 0};

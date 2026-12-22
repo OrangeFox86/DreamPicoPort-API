@@ -256,6 +256,15 @@ class _Gamepads(C.Structure):
     ]
 
 
+class _RawResponse(C.Structure):
+    _fields_ = [
+        ("status", C.c_int),
+        ("cmd", C.c_int16),
+        ("payload", C.POINTER(C.c_uint8)),
+        ("size", C.c_size_t)
+    ]
+
+
 def _integer(value, minimum, maximum, name):
     if not isinstance(value, int) or not minimum <= value <= maximum:
         raise ValueError(f"{name} must be an integer in [{minimum}, {maximum}]")
@@ -264,6 +273,9 @@ def _integer(value, minimum, maximum, name):
 
 def _copy_response(response) -> Response:
     cmd = response.cmd
+    if isinstance(response, _RawResponse):
+        payload = bytes(response.payload[:response.size]) if response.size else b""
+        return Response(cmd, RawData(payload))
     if cmd != Command.SUCCESS:
         return Response(cmd)
     if isinstance(response, _Maple):
@@ -389,6 +401,8 @@ class _Library:
         bind("disconnect", C.c_int, p)
         bind("send_raw", C.c_int, p, C.c_uint8, C.POINTER(C.c_uint8), C.c_size_t,
             __class__._RawCallback, p, C.c_uint32, C.POINTER(C.c_uint64))
+        bind("send_raw_sync", _RawResponse, p, C.c_uint8, C.POINTER(C.c_uint8), C.c_size_t,
+            C.c_uint32)
         for name, (response, args) in __class__._COMMANDS.items():
             bind("send_" + name, C.c_int, p, *args, __class__._TypedCallback, p,
                 C.c_uint32, C.POINTER(C.c_uint64))
@@ -654,6 +668,16 @@ class DppDevice:
                 raise
 
     def send_raw(self, cmd:int, payload:bytes|bytearray=b"", timeout_ms:int=1000) -> PendingCommand:
+        """Sends a raw command to the device asynchronously.
+
+        Args:
+            cmd: The DreamPicoPort command byte.
+            payload: The payload as bytes or bytearray.
+            timeout_ms: Response timeout in milliseconds.
+
+        Returns:
+            A PendingCommand representing the asynchronous operation.
+        """
         _integer(cmd, 0, 0xff, "cmd")
         _integer(timeout_ms, 0, 0xffffffff, "timeout_ms")
         payload = bytes(payload)
@@ -672,6 +696,23 @@ class DppDevice:
                 with _pending_lock:
                     _pending.pop(token, None)
                 raise
+
+    def send_raw_sync(self, cmd:int, payload:bytes|bytearray=b"", timeout_ms:int=1000) -> Response:
+        """Sends a raw command to the device synchronously.
+
+        Args:
+            cmd: The DreamPicoPort command byte.
+            payload: The payload as bytes or bytearray.
+            timeout_ms: Response timeout in milliseconds.
+
+        Returns:
+            A Response representing the result of the operation.
+        """
+        _integer(cmd, 0, 0xff, "cmd")
+        _integer(timeout_ms, 0, 0xffffffff, "timeout_ms")
+        payload = bytes(payload)
+        data = (C.c_uint8 * len(payload)).from_buffer_copy(payload)
+        return self._sync("raw", (cmd, data, len(payload)), timeout_ms)
 
     @staticmethod
     def _packet(packet, element):

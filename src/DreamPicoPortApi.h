@@ -208,6 +208,16 @@ typedef struct dpp_get_connected_gamepads_response
     uint8_t states[4];
 } dpp_get_connected_gamepads_response;
 
+/* Synchronous raw response. payload is borrowed until the next synchronous
+ * send on the same thread, even if it fails, or until that thread exits. */
+typedef struct dpp_raw_response
+{
+    dpp_status status;
+    int16_t cmd;
+    const uint8_t *payload;
+    size_t size;
+} dpp_raw_response;
+
 /* Results of functions returning a value. The value is meaningful only when
  * status is DPP_OK. */
 typedef struct dpp_device_result
@@ -306,6 +316,12 @@ DPP_C_API dpp_status dpp_send_raw(
     void *user_data,
     uint32_t timeout_ms,
     uint64_t *id
+);
+/* On wrapper failure, status is nonzero, cmd is DPP_CMD_SEND_FAILURE, and
+ * payload is NULL with size zero. Otherwise timeout/disconnect is represented
+ * by cmd. Never free the returned payload. */
+DPP_C_API dpp_raw_response dpp_send_raw_sync(
+    dpp_device *device, uint8_t cmd, const uint8_t *payload, size_t size, uint32_t timeout_ms
 );
 /* Each command has an asynchronous and a synchronous form. Packet arrays
  * are copied before the call returns; Maple requires at least four bytes and

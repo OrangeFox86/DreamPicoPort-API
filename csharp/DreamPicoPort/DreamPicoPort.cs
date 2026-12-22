@@ -274,6 +274,8 @@ namespace DreamPicoPort
             Copy(r.Header, IsSuccess(r.Header) ? r.State : (ControllerState?)null);
         private static Response<GamepadsData> CopyGamepads(Native.Gamepads r) =>
             Copy(r.Header, IsSuccess(r.Header) ? new GamepadsData(new[] { r.A, r.B, r.C, r.D }) : null);
+        private static Response<RawData> CopyRaw(Native.RawResponse r) =>
+            Copy(new Native.Header { Status = r.Status, Cmd = r.Cmd }, new RawData(Bytes(r.Payload, r.Size)));
         private static Response<SummaryData> CopySummary(Native.Summary r)
         {
             SummaryData result = null;
@@ -312,6 +314,11 @@ namespace DreamPicoPort
         { lock (gate) return CopyEmpty(Native.SendRefreshGamepadSync(Handle, index, timeoutMs)); }
         public Response<GamepadsData> SendGetConnectedGamepads(uint timeoutMs = 1000)
         { lock (gate) return CopyGamepads(Native.SendGetConnectedGamepadsSync(Handle, timeoutMs)); }
+        public Response<RawData> SendRawSync(byte command, byte[] payload, uint timeoutMs = 1000)
+        {
+            if (payload == null) throw new ArgumentNullException(nameof(payload));
+            lock (gate) return CopyRaw(Native.SendRawSync(Handle, command, payload, (UIntPtr)payload.Length, timeoutMs));
+        }
 
         private interface IPending { void Complete(Status status, IntPtr response); }
         private sealed class Pending<TNative, T> : IPending where TNative : struct
@@ -422,6 +429,7 @@ namespace DreamPicoPort
         [StructLayout(LayoutKind.Sequential)] internal struct VersionResult { public Status Status; public byte A, B, C; }
         [StructLayout(LayoutKind.Sequential)] internal struct Header { public Status Status; public short Cmd; }
         [StructLayout(LayoutKind.Sequential)] internal struct Maple { public Header Header; public IntPtr Packet; public UIntPtr Count; }
+        [StructLayout(LayoutKind.Sequential)] internal struct RawResponse { public Status Status; public short Cmd; public IntPtr Payload; public UIntPtr Size; }
         [StructLayout(LayoutKind.Sequential)] internal struct Reset { public Status Status; public short Cmd; public byte NumReset; public Header Header => new Header { Status = Status, Cmd = Cmd }; }
         [StructLayout(LayoutKind.Sequential)] internal struct Interface { public Status Status; public short Cmd; public byte Major, Minor; public Header Header => new Header { Status = Status, Cmd = Cmd }; }
         [StructLayout(LayoutKind.Sequential)] internal struct ControllerResponse { public Header Header; public ControllerState State; }
@@ -466,6 +474,7 @@ namespace DreamPicoPort
         [DllImport(Dll, EntryPoint = "dpp_get_ep_in", CallingConvention = CallingConvention.Cdecl)] internal static extern U8Result GetEpIn(IntPtr device);
         [DllImport(Dll, EntryPoint = "dpp_get_ep_out", CallingConvention = CallingConvention.Cdecl)] internal static extern U8Result GetEpOut(IntPtr device);
         [DllImport(Dll, EntryPoint = "dpp_send_raw", CallingConvention = CallingConvention.Cdecl)] internal static extern Status SendRaw(IntPtr d, byte cmd, byte[] p, UIntPtr n, RawCallback cb, IntPtr u, uint t, out ulong id);
+        [DllImport(Dll, EntryPoint = "dpp_send_raw_sync", CallingConvention = CallingConvention.Cdecl)] internal static extern RawResponse SendRawSync(IntPtr d, byte cmd, byte[] p, UIntPtr n, uint t);
         [DllImport(Dll, EntryPoint = "dpp_send_maple", CallingConvention = CallingConvention.Cdecl)] internal static extern Status SendMaple(IntPtr d, byte[] p, UIntPtr n, int emu, TypedCallback cb, IntPtr u, uint t, out ulong id);
         [DllImport(Dll, EntryPoint = "dpp_send_maple_sync", CallingConvention = CallingConvention.Cdecl)] internal static extern Maple SendMapleSync(IntPtr d, byte[] p, UIntPtr n, int emu, uint t);
         [DllImport(Dll, EntryPoint = "dpp_send_maple32", CallingConvention = CallingConvention.Cdecl)] internal static extern Status SendMaple32(IntPtr d, uint[] p, UIntPtr n, int emu, TypedCallback cb, IntPtr u, uint t, out ulong id);

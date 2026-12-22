@@ -49,6 +49,12 @@ internal static class Program
             Check(controller.X == 1 && controller.Hat == 8 && controller.Buttons == 513 && controller.Pad == 7, "controller");
             Check(device.SendRefreshGamepad(1).Command == (short)Command.Success, "refresh");
             Check(device.SendGetConnectedGamepads().Data.States.SequenceEqual(new byte[] { 2, 1, 0, 0 }), "gamepads");
+            var emptyRaw = device.SendRawSync((byte)'Z', Array.Empty<byte>());
+            Check(emptyRaw.Command == (short)Command.Success && emptyRaw.Data.Payload.Length == 0, "sync empty raw");
+            var raw = device.SendRawSync((byte)'Z', new byte[] { 9 });
+            Check(raw.Command == (short)Command.Success && raw.Data.Payload.SequenceEqual(new byte[] { 9 }), "sync raw");
+            raw = device.SendRawSync((byte)'0', new byte[] { 0xff }, 5);
+            Check(raw.Command == (short)Command.Timeout && raw.Data.Payload.Length == 0, "sync raw timeout");
             Check(maple.Data.Packet[0] == 1, "copied response");
             Check(device.SendMaple(new byte[] { 0xff, 0, 0, 0 }, false, 5).Command == (short)Command.Timeout, "timeout");
 

@@ -61,6 +61,17 @@ struct sync_result
     dpp_status status = DPP_OK;
 };
 
+struct raw_response_holder : response_storage
+{
+    std::vector<uint8_t> payload;
+    dpp_raw_response view{};
+
+    raw_response_holder(int16_t cmd, std::vector<uint8_t>& data) : payload(data)
+    {
+        view = {DPP_OK, cmd, payload.data(), payload.size()};
+    }
+};
+
 thread_local char last_error[512] = "";
 
 dpp_status error(dpp_status status, const char *text)
@@ -476,6 +487,48 @@ dpp_status dpp_send_raw(
             return *id ? DPP_OK : device_error(device);
         }
     );
+}
+
+dpp_raw_response dpp_send_raw_sync(
+    dpp_device *device,
+    uint8_t cmd,
+    const uint8_t *payload,
+    size_t size,
+    uint32_t timeout_ms
+) {
+    dpp_raw_response response{DPP_OK, DPP_CMD_SEND_FAILURE, nullptr, 0};
+    response.status = guarded(
+        [&]
+        {
+            last_response.reset();
+            if (!device || (!payload && size)) return invalid();
+            std::vector<uint8_t> bytes;
+            if (size) bytes.assign(payload, payload + size);
+            auto result = std::make_shared<sync_result<raw_response_holder>>();
+            auto id = device->device->send(
+                cmd, bytes,
+                [result](int16_t response_cmd, std::vector<uint8_t>& response_payload)
+                {
+                    std::lock_guard<std::mutex> lock(result->mutex);
+                    result->status = guarded([&] {
+                        result->response = std::make_unique<raw_response_holder>(response_cmd, response_payload);
+                        return DPP_OK;
+                    });
+                    result->done = true;
+                    result->cv.notify_one();
+                },
+                timeout_ms
+            );
+            if (!id) return device_error(device);
+            std::unique_lock<std::mutex> lock(result->mutex);
+            result->cv.wait(lock, [&] { return result->done; });
+            if (result->status != DPP_OK) return error(result->status, "Could not construct raw response");
+            response = result->response->view;
+            last_response = std::move(result->response);
+            return DPP_OK;
+        }
+    );
+    return response;
 }
 
 dpp_status dpp_send_maple(

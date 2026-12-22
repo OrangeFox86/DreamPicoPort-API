@@ -62,6 +62,10 @@ class DeviceTests(unittest.TestCase):
         self.device.connect()
         raw = self.device.send_raw(ord("Z")).future.result(timeout=3)
         self.assertEqual(raw.data, dpp.RawData(b""))
+        self.assertEqual(
+            self.device.send_raw_sync(ord("Z")),
+            dpp.Response(dpp.Command.SUCCESS, dpp.RawData(b"")),
+        )
 
     def test_commands_and_copied_responses(self):
         self.device.connect()
@@ -83,6 +87,10 @@ class DeviceTests(unittest.TestCase):
         state = self.device.send_get_controller_state(3).data
         self.assertEqual((state.x, state.hat, state.buttons, state.pad), (1, 8, 513, 7))
         self.assertEqual(self.device.send_refresh_gamepad(1).cmd, dpp.Command.SUCCESS)
+        raw = self.device.send_raw_sync(ord("Z"), b"\x09")
+        self.assertEqual(raw, dpp.Response(dpp.Command.SUCCESS, dpp.RawData(b"\x09")))
+        raw_timeout = self.device.send_raw_sync(ord("0"), b"\xff", timeout_ms=5)
+        self.assertEqual(raw_timeout, dpp.Response(dpp.Command.TIMEOUT, dpp.RawData(b"")))
         gamepads = self.device.send_get_connected_gamepads().data
         self.assertEqual(gamepads, dpp.GamepadsData((
             dpp.GamepadState.CONNECTED,

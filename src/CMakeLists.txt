@@ -84,7 +84,5 @@ install(
         "${CMAKE_INSTALL_INCLUDEDIR}/dream_pico_port_api"
     COMPONENT Development
     FILES_MATCHING PATTERN
-        "DreamPicoPortApi.hpp"
-    PATTERN
-        "DreamPicoPortApi.h"
+        "DreamPicoPortApi.h*"
 )

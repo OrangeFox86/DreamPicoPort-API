@@ -7,8 +7,10 @@ string(STRIP "${DREAMPICOPORT_API_VERSION}" DREAMPICOPORT_API_VERSION)
 project(dream_pico_port_api
     DESCRIPTION "API for DreamPicoPort hardware"
     VERSION "${DREAMPICOPORT_API_VERSION}"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
+
+include(GNUInstallDirs)
 
 option(DREAMPICOPORT_API_BUILD_SHARED_LIBS "Build Shared Libraries for DreamPicoPort-API" OFF)
 option(DREAMPICOPORT_TESTS "Build tests executable for DreamPicoPort" OFF)
@@ -34,6 +36,9 @@ if (DREAMPICOPORT_WITH_LIBUSB)
         if(DREAMPICOPORT_ADD_LIBUSB)
             option(LIBUSB_BUILD_SHARED_LIBS ${DREAMPICOPORT_API_BUILD_SHARED_LIBS})
             add_subdirectory("ext/libusb-cmake/")
+            if(NOT LIBUSB_BUILD_SHARED_LIBS AND (DREAMPICOPORT_API_BUILD_SHARED_LIBS OR DREAMPICOPORT_TESTS))
+                set_target_properties(usb-1.0 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+            endif()
         else()
             message(STATUS "Skipping include of cmake-libusb")
         endif()
@@ -43,5 +48,6 @@ endif()
 add_subdirectory("src")
 
 if (DREAMPICOPORT_TESTS)
+    enable_testing()
     add_subdirectory("test")
 endif()

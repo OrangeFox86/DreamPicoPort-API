@@ -6,6 +6,11 @@ file(GLOB SRC "${CMAKE_CURRENT_SOURCE_DIR}/*.c*")
 
 if (DREAMPICOPORT_API_BUILD_SHARED_LIBS)
   add_library(dream_pico_port_api SHARED ${SRC})
+  if(APPLE)
+    set_target_properties(dream_pico_port_api PROPERTIES INSTALL_RPATH "@loader_path")
+  elseif(UNIX)
+    set_target_properties(dream_pico_port_api PROPERTIES INSTALL_RPATH "$ORIGIN")
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     target_compile_definitions(dream_pico_port_api
         INTERFACE
@@ -79,5 +84,5 @@ install(
         "${CMAKE_INSTALL_INCLUDEDIR}/dream_pico_port_api"
     COMPONENT Development
     FILES_MATCHING PATTERN
-        "DreamPicoPortApi.hpp"
+        "DreamPicoPortApi.h*"
 )
